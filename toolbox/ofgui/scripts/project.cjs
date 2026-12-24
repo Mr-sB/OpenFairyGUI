@@ -70,7 +70,21 @@ function find(input) {
   project = fs.realpathSync(project);
   if (!project.endsWith(".fairy") || !fs.statSync(project).isFile()) throw Error("需要 .fairy 文件");
   const base = p.dirname(project);
-  if (!configPath && fs.existsSync(p.join(base, "ofgui.json"))) return find(project);
+  const local = p.join(base, "ofgui.json");
+  if (configPath !== local && fs.existsSync(local)) return find(project);
+  // UI 工程可以是独立 Git 仓库。仅允许上一级明确指向此工程的配置跨过边界。
+  if (!configPath && fs.existsSync(p.join(base, ".git"))) {
+    const parent = p.dirname(base),
+      candidate = p.join(parent, "ofgui.json");
+    if (fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+      const outer = JSON.parse(fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, ""));
+      if (typeof outer.project === "string" && p.resolve(parent, outer.project) === project) {
+        at = parent;
+        configPath = candidate;
+        config = outer;
+      }
+    }
+  }
   if (config.project && file && fs.realpathSync(p.resolve(at, config.project)) !== project)
     throw Error("指定工程与 ofgui.json 不一致");
   if (config.publish?.generateCode !== undefined && typeof config.publish.generateCode !== "boolean")

@@ -2,18 +2,26 @@
 const fs = require("node:fs"),
   p = require("node:path");
 const { sha } = require("./ensure.cjs");
-const { norm, checkPath, within } = require("./project.cjs");
+const { norm, checkPath } = require("./project.cjs");
 const { walk } = require("./changes.cjs");
 const exists = (f) => !!fs.lstatSync(f, { throwIfNoEntry: false });
 const fileHash = (f) => sha(fs.readFileSync(f));
-function plan(items, selected, old, stage, removed) {
+// 6.05 的默认 Unity 发布规则。仅检查包输出目录顶层，不递归，也不从历史快照推导删除范围。
+function matches(name, prefix) {
+  return (
+    (name.startsWith(prefix + "_atlas") && /\.(png|jpg)$/i.test(name)) ||
+    (name.startsWith(prefix + "_") && /\.(wav|mp3|ogg)$/i.test(name))
+  );
+}
+function plan(items, selected, old, stage, runtime) {
   const writes = [],
     deletes = [],
     unchanged = [],
     kept = [],
     claims = new Map(),
-    staleDirs = new Set();
-  const activeWrites = new Set();
+    png = [];
+  const activeWrites = new Set(),
+    observed = new Map();
   const filesByName = Object.create(null),
     toRemove = new Set();
   for (const [name, entry] of Object.entries(old)) {
@@ -22,21 +30,22 @@ function plan(items, selected, old, stage, removed) {
   const addDelete = (f) => {
     if (!exists(f) || toRemove.has(norm(f))) return;
     if (!fs.lstatSync(f).isFile()) throw Error("拒绝清理特殊文件 " + f);
+    observed.set(f, fileHash(f));
     deletes.push(f);
     toRemove.add(norm(f));
   };
-  for (const it of [...selected, ...removed]) {
+  for (const it of selected) {
     checkPath(it.dir);
-    const prev = old[it.name],
-      files = Object.create(null);
+    const files = Object.create(null);
     filesByName[it.name] = files;
-    if (!it.removed) {
+    {
       const from = p.join(stage, it.publishName);
       if (!fs.existsSync(from)) throw Error("未生成预期目录 " + it.name);
       walk(from, (src, rel) => {
-        if (rel.endsWith(".meta")) throw Error("发布资源与 Unity 元数据冲突 " + rel);
         const dest = p.join(it.dir, rel);
         checkPath(dest);
+        if (/\.meta$/i.test(rel)) throw Error("发布资源与 Unity 元数据冲突 " + rel);
+        if (exists(dest) && !fs.lstatSync(dest).isFile()) throw Error("输出位置不是普通文件 " + dest);
         const owner = claims.get(norm(dest));
         if (
           !it.dedicated &&
@@ -54,66 +63,63 @@ function plan(items, selected, old, stage, removed) {
         claims.set(norm(dest), it.name);
         const val = fileHash(src);
         files[rel] = val;
-        if (exists(dest) && !fs.lstatSync(dest).isFile()) throw Error("输出位置不是普通文件 " + dest);
-        if (exists(dest) && fileHash(dest) === val) unchanged.push(dest);
-        else writes.push({ src, dest, replace: exists(dest) });
+        const prior = exists(dest) ? fileHash(dest) : null;
+        observed.set(dest, prior);
+        if (
+          prior &&
+          prior !== val &&
+          (/\.(?:asset|mat|prefab|unity|controller|anim|cs)$/i.test(dest) ||
+            (owner === it.name &&
+              old[it.name]?.files[rel] &&
+              old[it.name].files[rel] !== prior &&
+              old[it.name].files[rel] !== val))
+        )
+          throw Error("同名资源受保护或已被外部修改，请核对 " + dest);
+        if (prior === val) unchanged.push(dest);
+        else if (prior && /\.png$/i.test(rel)) png.push({ src, dest, prior, files, rel });
+        else writes.push({ src, dest, replace: prior !== null });
       });
       if (!Object.keys(files).length) throw Error("空发布结果 " + it.name);
     }
-    const previous = prev && norm(prev.dir) === norm(it.dir) ? prev.files : {};
-    // 只有模板或显式 -o 形成的独立包目录才整体清理。共享目录只清理有归属记录的文件。
-    if (it.dedicated && !it.removed) {
-      const active = new Set(Object.keys(files).map((rel) => norm(p.join(it.dir, rel))));
-      // 第一次接管空目录或已存在对应包二进制的专用目录。拒绝仅因目录同名就清空其他资料。
-      const managed =
-        Object.keys(previous).length > 0 ||
-        Object.keys(files).some(
-          (rel) => rel.toLowerCase().startsWith(it.publishName.toLowerCase()) && exists(p.join(it.dir, rel)),
-        );
-      if (!managed && exists(it.dir) && fs.readdirSync(it.dir).some((n) => n !== ".DS_Store"))
-        throw Error("无法确认非空目录归属，请核对路径并使用独立输出目录 " + it.dir);
-      for (const rel of Object.keys(files)) {
-        let parent = p.dirname(p.join(it.dir, rel));
-        while (within(it.dir, parent) && norm(parent) !== norm(it.dir)) {
-          active.add(norm(parent));
-          parent = p.dirname(parent);
-        }
-      }
-      walk(it.dir, (f, rel) => {
-        const source = f.endsWith(".meta") ? f.slice(0, -5) : f;
-        if (active.has(norm(source))) return;
-        if (
-          /(^|\/)(?:\.git|\.svn|\.ssh|\.codex|\.agents|node_modules|package\.xml|package\.json)(\/|$)|\.fairy$/i.test(
-            rel,
-          )
+  }
+  if (png.length) {
+    const same = runtime.run(
+      ["compare-png", "--json"],
+      false,
+      JSON.stringify(png.map((w) => [w.src, w.dest])),
+    ).result;
+    if (!Array.isArray(same) || same.length !== png.length) throw Error("PNG 比较结果不完整");
+    png.forEach(({ src, dest, files, rel, prior }, i) => {
+      if (same[i] === true) {
+        files[rel] = prior;
+        unchanged.push(dest);
+      } else writes.push({ src, dest, replace: true });
+    });
+  }
+  for (const it of selected) {
+    if (!exists(it.dir)) continue;
+    const peers = items.filter((o) => o.name !== it.name && norm(o.dir) === norm(it.dir));
+    for (const entry of fs.readdirSync(it.dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !matches(entry.name, it.publishName)) continue;
+      const f = p.join(it.dir, entry.name);
+      if (activeWrites.has(norm(f))) continue;
+      const owner = claims.get(norm(f));
+      if (
+        (owner && owner !== it.name) ||
+        peers.some(
+          (o) => entry.name.startsWith(o.publishName + "_") && o.publishName.length > it.publishName.length,
         )
-          throw Error("输出目录疑似包含工程源文件 " + f);
-        addDelete(f);
-        if (f.endsWith(".meta") && exists(source) && fs.lstatSync(source).isDirectory()) staleDirs.add(source);
-        for (
-          let d = p.dirname(f);
-          within(it.dir, d) && norm(d) !== norm(it.dir) && !active.has(norm(d));
-          d = p.dirname(d)
-        )
-          staleDirs.add(d);
-      });
-    } else {
-      for (const [rel, hash] of Object.entries(previous)) {
-        const f = p.join(it.dir, rel);
-        checkPath(f);
-        if (Object.hasOwn(files, rel) || claims.get(norm(f)) !== it.name) continue;
-        if (exists(f) && (!fs.lstatSync(f).isFile() || fileHash(f) !== hash)) {
-          kept.push(f);
-          continue;
-        }
-        addDelete(f);
-        addDelete(f + ".meta");
+      ) {
+        kept.push(f);
+        continue;
       }
+      addDelete(f);
+      addDelete(f + ".meta");
     }
   }
   const targets = new Set(writes.map((w) => norm(w.dest)));
   if (deletes.some((f) => targets.has(norm(f)))) throw Error("检测到清理与写入冲突");
-  return { writes, deletes, kept, unchanged, filesByName, staleDirs: [...staleDirs] };
+  return { writes, deletes, kept, unchanged, filesByName, observed };
 }
 function transaction(plan, finish) {
   const backups = new Map(),
@@ -136,6 +142,11 @@ function transaction(plan, finish) {
   }
   let retain = false;
   try {
+    for (const [f, h] of plan.observed) {
+      checkPath(f);
+      if (h === null ? exists(f) : !fs.lstatSync(f, { throwIfNoEntry: false })?.isFile() || fileHash(f) !== h)
+        throw Error("发布期间目标文件发生变化，请重新预览 " + f);
+    }
     for (const f of plan.deletes) backup(f);
     for (const { src, dest, replace } of plan.writes) {
       checkPath(dest);
@@ -168,9 +179,5 @@ function transaction(plan, finish) {
         fs.rmdirSync(d);
       } catch {}
   }
-  for (const d of plan.staleDirs.sort((a, b) => b.length - a.length))
-    try {
-      fs.rmdirSync(d);
-    } catch {}
 }
-module.exports = { plan, transaction };
+module.exports = { plan, transaction, matches };

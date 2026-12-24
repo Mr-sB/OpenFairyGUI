@@ -16,6 +16,16 @@ function plugins(project, config, opts) {
     if (!fs.existsSync(p.join(dir, "main.lua"))) continue;
     if (!fs.lstatSync(dir).isDirectory() || !fs.lstatSync(p.join(dir, "main.lua")).isFile())
       throw Error("Lua 插件入口无效 " + name);
+    if (!enabled) {
+      // 只静态筛选候选，不为探测回调而执行未授权的 Lua。动态入口由 enabled 显式指定。
+      const lua = fs
+        .readFileSync(p.join(dir, "main.lua"), "utf8")
+        .replace(
+          /--\[(=*)\[[\s\S]*?\]\1\]|--[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\[(=*)\[[\s\S]*?\]\2\]/g,
+          " ",
+        );
+      if (!/\bfunction\s+(?:[\w.]+[.:])?onPublish\s*\(|\bonPublish\s*=(?!=)/.test(lua)) continue;
+    }
     found.push({ name, digest: fingerprint(dir), dir });
   }
   if (enabled?.some((n) => !found.some((f) => f.name === n))) throw Error("配置的 Lua 插件不存在或没有 main.lua");

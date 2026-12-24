@@ -2,7 +2,7 @@
 from pathlib import Path as P
 import hashlib,tarfile,json,shutil,sys,gzip
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
-version='0.14.0-fw.2'
+version='0.14.0-fw.3'
 old=P('dl/package')
 P('release').mkdir(exist_ok=True)
 v=dict(repository='Mr-sB/OpenFairyGUI',tag='fgui-'+version,version=version,platforms={})

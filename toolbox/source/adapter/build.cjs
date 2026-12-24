@@ -18,6 +18,10 @@ const entry = read("entry.ts").replace("//MANIFEST", manifest).replace("//CLI", 
 const fmt = {
   name: "offline",
   setup(b) {
+    require("./scoped.cjs")(b);
+    b.onResolve({ filter: /^toolbox-png$/ }, () => ({ path: path.resolve("png.ts") }));
+    b.onResolve({ filter: /^toolbox-validation$/ }, () => ({ path: path.resolve("validate.ts") }));
+    b.onResolve({ filter: /^sharp$/ }, () => ({ path: "sharp", external: true }));
     b.onResolve({ filter: /^plugin-id$/ }, () => ({ path: path.resolve("../../ofgui/scripts/plugin-id.cjs") }));
     b.onLoad({ filter: /functions\/src\/publish\.ts$/ }, ({ path: p }) => {
       const contents = read(p)

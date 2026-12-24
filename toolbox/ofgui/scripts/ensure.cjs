@@ -124,10 +124,11 @@ function runner(entry, options) {
     if (options.strict || process.env.OFGUI_STRICT === "1") throw Error("强制断网沙箱不可用");
     console.error("警告：当前系统未启用断网沙箱。插件默认禁用，内置命令仍可用。");
   }
-  function run(args, raw = false) {
+  function run(args, raw = false, input) {
     const cmd = [...(isolated ? policy : []), process.execPath, "--no-global-search-paths", entry, ...args];
     const r = spawnSync(cmd[0], cmd.slice(1), {
       env,
+      input,
       encoding: "utf8",
       maxBuffer: 128 * 1024 * 1024,
       windowsHide: true,
