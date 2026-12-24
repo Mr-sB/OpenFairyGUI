@@ -43,3 +43,7 @@ flowchart TD
 Core/Backend/CLI 的 TypeScript 类型生成 operation/schema/CLI envelope；Backend/docs 分发安装版本语料。MCP 按需编译并缓存完整校验器，输入预算先于深层结构解析；`tools/list` 提供精简输出信封（保留方法错误码与宿主策略分支），服务端运行仍按完整生成契约校验输出。正式二进制输入与输出均采用 base64，完整 payload 保留在 structuredContent；`content[].text` 默认镜像有界 JSON（省略大二进制与超长字符串叶子，可通过 `textContentMode` 切至 `summary` 或 `placeholder`）。扩展 JSON 不改写成字节。`stripClientMetadataKeys` / `beforeValidate` 在输入校验前执行，Host policy 的 `requiredFields` 单调收窄入参，`beforeCall` 在输入校验后、Backend 调用前执行。
 
 精确字段、限制和恢复流程见[契约](./guide/contracts.md)、[工程验证](./project-validation.md)、[诊断](./guide/diagnostics.md)、[安装文档](./guide/installed-docs.md)、[发布设置](./editor-publish-settings.md)、[二进制协议](./fairygui-binary-package-format.md)和[插件](./publish-plugins.md)。修改入口见[任务指引](./guide/task-recipes.md)，验证见[开发指南](./guide/development.md)。
+
+### 本地 Unity 发布脚本
+
+仓库脚本 `scripts/publish-unity.mjs` 通过 NodeIO 读取工程，调用 `publishNode` 生成资源，再通过标准输入向显式启用的本地 Lua 子进程传递组件列表。适配器独立于通用插件发现，使用范围见 [Publish 插件](./publish-plugins.md)。

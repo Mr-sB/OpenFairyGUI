@@ -821,3 +821,7 @@
 | 新增 alias | 必须同时更新 canonical/alias 对照 |
 | 调整 tag 命名或 `displayList` 变体 | 同步更新 [Project XML DisplayList Tag 对齐](./project-xml-displaylist-variants.md) |
 | 协议文档边界 | 只描述 XML 协议本身，不描述项目内部承载方式或实现对齐关系 |
+
+### 组件备注与可见文本
+
+组件根节点的 `remark` 保存在工程 XML 中。发布时，若未提供非空 `customData`，该备注写入组件的运行时自定义数据。显示对象的 `text`、`title`、`selectedTitle` 和 `prompt` 保留两端空白。

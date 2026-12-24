@@ -135,3 +135,15 @@ OpenFairyGUI publish 插件和 FairyGUI 编辑器插件不是同一种插件协�
 - 插件加载依赖 Node 环境。
 - 插件不属于 browser-safe authoring session 的能力。
 - 插件 API 以当前实现为准，不承诺与 FairyGUI 编辑器插件 API 兼容。
+
+## 本地 Unity AutoCodeGen 适配器
+
+在仓库根目录运行 `pnpm build` 后，可以在 macOS 或 Linux 上显式调用受信任的工程插件。
+
+```sh
+node scripts/publish-unity.mjs /path/UIProject/Game.fairy --trust-autocodegen --lua lua5.3
+```
+
+该命令按工程配置发布全部主干资源，禁用 Node 插件发现，然后使用 Lua 5.3 或更新版本执行工程内的 `plugins/AutoCodeGen/main.lua`。追加 `--code-only` 可单独生成代码。仅发布资源可使用 `ofgui publish /path/UIProject/Game.fairy --no-plugins`。
+
+适配器只提供此插件所需的组件列表、文件查询和菜单占位接口。它不加载其他编辑器插件，不支持界面交互或待导入队列。如有 `autoGenCache/pendingImports.json`，请先在编辑器处理。插件和解释器以当前用户权限运行，可写入工程之外的目录。请先核对插件及其配置并使用干净的工作副本。资源与代码分别写入，代码失败会返回非零退出码，已写入的内容不会自动回滚。

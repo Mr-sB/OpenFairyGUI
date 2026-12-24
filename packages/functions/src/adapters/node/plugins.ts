@@ -53,6 +53,10 @@ export async function loadPlugins(doc: Document, pluginsDir: string): Promise<Lo
 
 		try {
 			const mainPath = await resolvePluginMain(fs, path, canonicalPluginsDir, pluginDir, manifest);
+			if (/\.lua$/i.test(mainPath))
+				throw new Error(
+					'Editor Lua plugins require a separate host. Use --no-plugins for assets only, or run a trusted Lua adapter explicitly.',
+				);
 			const plugin = await loadPlugin(mainPath, manifest.name);
 			plugins.push({
 				name: manifest.name,

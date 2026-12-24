@@ -463,3 +463,9 @@ Unity、Cocos Creator、ThreeJS、Cocos2dx 与 Unreal 运行时不解压二进�
 包描述中的资源顺序在工程读写后保持。组件实例 `<Button>` 的 controller、page、checked、sound、volume 与 `<Label>` 的 prompt 在读写中保留；未指定 titleColor 表示不覆盖，显式黑色仍作为覆盖写回。
 
 Label 实例目前可写回经过验证的 prompt 属性，包括显式空字符串。包含 restrict、非默认 maxLength/keyboardType/password，或 null prompt 的二进制输入设置，尚无已核验的工程 XML 表达；工程写入会在修改文件前抛出 project_io_error，不静默丢弃。
+
+## Unity 图集行为
+
+Unity 的共享图集使用 `maxSize`。独立图片按自身尺寸输出，再按所选模式调整画布大小。独立非二次幂图片和九宫格保留透明边界。默认纹理集与显式纹理集 0 共用 `atlas0`，溢出页按 `atlas0_1`、`atlas0_2` 命名。独立动画帧之间使用 1 像素间隔。
+
+Node 发布器按矩形拷贝 RGBA 像素，避免半透明颜色取整和 JPEG 中间重编码。图片仍受解码像素上限约束。PNG 压缩结果可能与编辑器不同。

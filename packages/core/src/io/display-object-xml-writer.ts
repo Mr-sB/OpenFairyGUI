@@ -173,7 +173,7 @@ function writeCommonDisplayState(
 	}
 	const width = object.getWidth?.() ?? 0;
 	const height = object.getHeight?.() ?? 0;
-	if (specs.size && (width !== 0 || height !== 0)) {
+	if (specs.size && (width !== 0 || height !== 0 || object.getExplicitZeroSize())) {
 		writeXmlAttr(target, specs.size, formatProjectInt32List([width, height], 'display object size'));
 	}
 	if (specs.locked && object.getLocked()) writeXmlAttr(target, specs.locked, 'true');

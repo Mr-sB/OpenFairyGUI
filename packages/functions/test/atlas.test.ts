@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { applyUamTransaction, Document, liftDocumentToUamProject, materializeUamProject } from '@openfairygui/core';
+import {
+	ProjectType,
+	applyUamTransaction,
+	Document,
+	liftDocumentToUamProject,
+	materializeUamProject,
+} from '@openfairygui/core';
 import test from 'ava';
 import sharpImplementation from 'sharp';
 import { atlas, type AtlasRasterBackend } from '../src/index.js';
@@ -768,4 +774,37 @@ test('atlas: setMovieClipResourceProps controls fixed-page, standalone, and defa
 	} finally {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	}
+});
+
+test('Unity retains grayscale-alpha and nine-slice padding while trimming ordinary RGBA', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-gray-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = new Document();
+	const pkg = doc.createPackage('Icons').setId('icons001');
+	await fs.mkdir(path.join(dir, 'Icons'));
+	const data = Buffer.alloc(16 * 16 * 4);
+	data.set([150, 150, 150, 255], 4 * (7 * 16 + 7));
+	for (const id of ['gray', 'grid', 'color']) {
+		const input = sharpImplementation(data, { raw: { width: 16, height: 16, channels: 4 } });
+		if (id === 'gray') input.toColourspace('b-w');
+		const info = await input.png().toFile(path.join(dir, 'Icons', id + '.png'));
+		t.is(info.channels, id === 'gray' ? 2 : 4);
+		pkg.addResource(
+			doc
+				.createImageResource(id)
+				.setFileName(id + '.png')
+				.setId(id)
+				.setPath('/')
+				.setWidth(16)
+				.setHeight(16)
+				.setScaleOption(id === 'grid' ? 1 : 0),
+		);
+	}
+	await doc.transform(atlas({ encoder: sharp, basePath: dir, trimImage: true, projectType: ProjectType.Unity }));
+	const sprites = pkg.listAtlases().flatMap((a) => a.listSprites());
+	t.deepEqual(Object.fromEntries(sprites.map((s) => [s.getItemId(), s.getRectWidth()])), {
+		gray: 16,
+		grid: 16,
+		color: 1,
+	});
 });

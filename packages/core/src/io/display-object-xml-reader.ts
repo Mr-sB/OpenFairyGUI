@@ -107,6 +107,7 @@ function readCommonDisplayState(
 	if (size) {
 		const [width, height] = parseSizeString(size);
 		object.setSize?.(width, height);
+		object.setExplicitZeroSize(width === 0 && height === 0);
 	}
 
 	const locked = specs.locked ? readXmlAttr<string | boolean>(source, specs.locked) : undefined;

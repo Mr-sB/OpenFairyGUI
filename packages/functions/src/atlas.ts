@@ -5,7 +5,7 @@ import {
 	GearType,
 	type Package,
 	type MovieClipResource,
-	type ProjectType,
+	ProjectType,
 	type Transform,
 	TransitionActionType,
 } from '@openfairygui/core';
@@ -28,7 +28,12 @@ import {
 	type InputItem,
 	type PackageResource,
 } from './atlas/inputs.js';
-import { emitAtlasInputs, sortResourcesByOrder } from './atlas/packing.js';
+import {
+	emitAtlasInputs,
+	sortResourcesByOrder,
+	buildFolderAtlasMap,
+	getResourceTextureSetMode,
+} from './atlas/packing.js';
 import type { PreparedJtaData } from './atlas/jta.js';
 
 export interface AtlasOptions {
@@ -428,6 +433,7 @@ export function atlas(_options: AtlasOptions = {}): Transform {
 				: pkg.listResources();
 			for (const font of allResources.filter(isFontResource)) await collectFontTexture(doc, font, pkg, options);
 			const skeletonDependencyImageIds = getSelectedSkeletonDependencyImageIds(allResources, selectedResources);
+			const folderModes = buildFolderAtlasMap(pkg);
 			// Process resources in declaration order (matching editor behavior)
 			const orderedResources = await resolveEditorCompatibleResourceOrder(pkg, allResources);
 			const resourceOrder = new Map(orderedResources.map((resource, index) => [resource.getId(), index]));
@@ -463,7 +469,11 @@ export function atlas(_options: AtlasOptions = {}): Transform {
 						!referencedIds.has(resId)
 					)
 						continue;
-					await collectImage(res, pkg, inputs, encoder, options, doTrim, logger);
+					const mode = getResourceTextureSetMode(res, folderModes, options.maxAtlasIndex ?? 10);
+					const preserveBounds =
+						options.projectType === ProjectType.Unity &&
+						(res.getScaleOption() !== 0 || (mode.kind === 'standalone' && mode.sizeMode === 'npot'));
+					await collectImage(res, pkg, inputs, encoder, options, doTrim && !preserveBounds, logger);
 				} else if (isMovieClipResource(res)) {
 					const resId = res.getId();
 					if (

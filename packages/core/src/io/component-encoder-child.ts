@@ -11,6 +11,7 @@ import {
 	boolVal,
 	createRuntimeGroupIndexResolver,
 	getRuntimeChildIndexMap,
+	getEditorGroupIds,
 	getRuntimeChildren,
 	numVal,
 	remapLocalUiRefsInText,
@@ -88,6 +89,7 @@ export function writeDisplayList(
 ): void {
 	const children = getRuntimeChildren(comp);
 	const childIndexMap = getRuntimeChildIndexMap(comp);
+	const editorGroupIds = getEditorGroupIds(comp);
 	const resolveGroupIndex = createRuntimeGroupIndexResolver(comp, childIndexMap);
 	buf.writeInt16(children.length);
 
@@ -127,7 +129,7 @@ export function writeDisplayList(
 		// Size
 		const w = child.getWidth?.() ?? 0;
 		const h = child.getHeight?.() ?? 0;
-		const hasSize = w > 0 || h > 0;
+		const hasSize = w > 0 || h > 0 || child.getExplicitZeroSize?.() === true;
 		buf.writeBool(hasSize);
 		if (hasSize) {
 			buf.writeInt32(w);
@@ -225,7 +227,11 @@ export function writeDisplayList(
 
 			const gearType = gear.getGearType?.() ?? 0;
 			buf.writeUint8(gearType);
-			writeGear(buf, gear, gearType, comp, version, context);
+			const initialValue =
+				gearType === 6
+					? child.getText?.() || child.getInstanceTitle?.()
+					: child.getUrl?.() || child.getInstanceIcon?.();
+			writeGear(buf, gear, gearType, comp, version, context, initialValue);
 
 			const gearEnd = buf.pos;
 			const saved = buf.pos;
@@ -236,7 +242,7 @@ export function writeDisplayList(
 
 		// --- Child Block 3: relations ---
 		const cb3 = buf.pos - childIndexPos;
-		writeRelations(buf, child, childIndexMap);
+		writeRelations(buf, child, childIndexMap, editorGroupIds);
 
 		// --- Child Block 4: page controller (for GComponent/GList children only) ---
 		let cb4 = 0;
@@ -253,7 +259,7 @@ export function writeDisplayList(
 		const isTextInput = childType === 'GTextInput';
 		if (isCompOrList) {
 			cb4 = buf.pos - childIndexPos;
-			_writeChildBlock4Component(buf, child, comp, context, version);
+			_writeChildBlock4Component(buf, child, comp, context, version, doc);
 		} else if (isTextInput) {
 			cb4 = buf.pos - childIndexPos;
 			_writeChildBlock4TextInput(buf, child);
@@ -284,7 +290,7 @@ export function writeDisplayList(
 
 			// Block 8: static list items
 			cb8 = buf.pos - childIndexPos;
-			_writeListItems(buf, child, context, version);
+			_writeListItems(buf, child, context, version, doc);
 
 			if (isTree) {
 				cb9 = buf.pos - childIndexPos;
@@ -464,7 +470,7 @@ function _writeChildSpecific(
 			break;
 
 		case 'GLoader': {
-			buf.writeS(remapLocalUiUrl(context, child.getClearOnPublish?.() ? null : (child.getUrl?.() ?? null)));
+			buf.writeS(remapLocalUiUrl(context, child.getClearOnPublish?.() ? null : child.getUrl?.() || null));
 			buf.writeUint8(child.getAlign?.() ?? 0);
 			buf.writeUint8(child.getVAlign?.() ?? 0);
 			buf.writeUint8(child.getFill?.() ?? 0);
@@ -492,14 +498,14 @@ function _writeChildSpecific(
 		}
 
 		case 'GLoader3D': {
-			buf.writeS(remapLocalUiUrl(context, child.getClearOnPublish?.() ? null : (child.getUrl?.() ?? null)));
+			buf.writeS(remapLocalUiUrl(context, child.getClearOnPublish?.() ? null : child.getUrl?.() || null));
 			buf.writeUint8(child.getAlign?.() ?? 0);
 			buf.writeUint8(child.getVAlign?.() ?? 0);
 			buf.writeUint8(child.getFill?.() ?? 0);
 			buf.writeBool(child.getShrinkOnly?.() ?? false);
 			buf.writeBool(boolVal(child.getAutoSize?.(), false));
-			buf.writeS(child.getAnimationName?.() ?? null);
-			buf.writeS(child.getSkinName?.() ?? null);
+			buf.writeS(child.getAnimationName?.() || null);
+			buf.writeS(child.getSkinName?.() || null);
 			buf.writeBool(child.getPlaying?.() ?? true);
 			buf.writeInt32(child.getFrame?.() ?? 0);
 			buf.writeBool(child.getLoop?.() ?? false);
@@ -543,10 +549,9 @@ function _writeChildSpecific(
 			const listMargin = child.getMargin?.();
 			const hasListMargin =
 				!!listMargin &&
-				(overflow === 2 ||
-					(Array.isArray(listMargin)
-						? !!(listMargin[0] || listMargin[1] || listMargin[2] || listMargin[3])
-						: !!(listMargin.top || listMargin.bottom || listMargin.left || listMargin.right)));
+				(Array.isArray(listMargin)
+					? !!(listMargin[0] || listMargin[1] || listMargin[2] || listMargin[3])
+					: !!(listMargin.top || listMargin.bottom || listMargin.left || listMargin.right));
 			buf.writeBool(hasListMargin);
 			if (hasListMargin && listMargin) {
 				if (Array.isArray(listMargin)) {
@@ -717,8 +722,18 @@ function _writeExtensionInstanceData(
 		case 'Button': {
 			buf.writeSEx(child.getInstanceTitle?.() ?? null, true); // noCache
 			buf.writeSEx(child.getInstanceSelectedTitle?.() ?? null, true); // noCache
-			buf.writeS(remapLocalUiUrl(context, child.getInstanceIcon?.() ?? null));
-			buf.writeS(remapLocalUiUrl(context, child.getInstanceSelectedIcon?.() ?? null));
+			buf.writeS(
+				remapLocalUiUrl(
+					context,
+					child.hasInstanceIcon?.() === false ? null : (child.getInstanceIcon?.() ?? null),
+				),
+			);
+			buf.writeS(
+				remapLocalUiUrl(
+					context,
+					child.hasInstanceIcon?.(true) === false ? null : (child.getInstanceSelectedIcon?.() ?? null),
+				),
+			);
 			const titleColor = child.getInstanceTitleColor?.() ?? null;
 			buf.writeBool(!!titleColor);
 			if (titleColor) buf.writeColor(titleColor, true);
@@ -730,8 +745,8 @@ function _writeExtensionInstanceData(
 			} else {
 				buf.writeInt16(-1);
 			}
-			buf.writeS(child.getInstancePage?.() ?? null); // relatedPageId
-			const sound = child.getInstanceSound?.() ?? null;
+			buf.writeS(child.getInstancePage?.() || null); // relatedPageId
+			const sound = child.getInstanceSound?.() || null;
 			buf.writeSEx(remapLocalUiUrl(context, sound) ?? null, false, false);
 			const soundVolume = child.getInstanceSoundVolumeScale?.();
 			if (soundVolume !== undefined && soundVolume !== null && soundVolume !== 1) {
@@ -745,7 +760,12 @@ function _writeExtensionInstanceData(
 		}
 		case 'Label': {
 			buf.writeSEx(child.getInstanceTitle?.() ?? null, true); // noCache
-			buf.writeS(remapLocalUiUrl(context, child.getInstanceIcon?.() ?? null));
+			buf.writeS(
+				remapLocalUiUrl(
+					context,
+					child.hasInstanceIcon?.() === false ? null : (child.getInstanceIcon?.() ?? null),
+				),
+			);
 			const labelTitleColor = child.getInstanceTitleColor?.() ?? null;
 			buf.writeBool(!!labelTitleColor);
 			if (labelTitleColor) buf.writeColor(labelTitleColor, true);
@@ -760,7 +780,7 @@ function _writeExtensionInstanceData(
 				buf.writeBool(input.password);
 			}
 			if (version >= 5) {
-				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() ?? null));
+				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() || null));
 				buf.writeFloat32(child.getInstanceSoundVolumeScale?.() ?? 1);
 			}
 			break;
@@ -783,7 +803,12 @@ function _writeExtensionInstanceData(
 				buf.pos = saved;
 			}
 			buf.writeSEx(child.getInstanceTitle?.() ?? null, true); // noCache
-			buf.writeS(remapLocalUiUrl(context, child.getInstanceIcon?.() ?? null));
+			buf.writeS(
+				remapLocalUiUrl(
+					context,
+					child.hasInstanceIcon?.() === false ? null : (child.getInstanceIcon?.() ?? null),
+				),
+			);
 			const comboTitleColor = child.getInstanceTitleColor?.() ?? null;
 			buf.writeBool(!!comboTitleColor);
 			if (comboTitleColor) buf.writeColor(comboTitleColor, true);
@@ -797,7 +822,7 @@ function _writeExtensionInstanceData(
 				buf.writeInt16(-1);
 			}
 			if (version >= 5) {
-				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() ?? null));
+				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() || null));
 				buf.writeFloat32(child.getInstanceSoundVolumeScale?.() ?? 1);
 			}
 			break;
@@ -810,7 +835,7 @@ function _writeExtensionInstanceData(
 				buf.writeInt32(child.getInstanceMin?.() ?? 0);
 			}
 			if (version >= 5 && extType === 'ProgressBar') {
-				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() ?? null));
+				buf.writeS(remapLocalUiUrl(context, child.getInstanceSound?.() || null));
 				buf.writeFloat32(child.getInstanceSoundVolumeScale?.() ?? 1);
 			}
 			break;
@@ -848,8 +873,9 @@ function _writeListItems(
 	child: EncoderChildLike,
 	context: ResourceReferenceEncodingContext,
 	version: number,
+	doc: Document,
 ): void {
-	buf.writeS(remapLocalUiUrl(context, child.getDefaultItem?.() ?? null));
+	buf.writeS(remapLocalUiUrl(context, child.getDefaultItem?.() || null));
 
 	const isTree = child.propertyType === 'GTree';
 	const listItems: ListItemLike[] = child.getAutoClearItems?.() ? [] : (child.getListItems?.() ?? []);
@@ -868,12 +894,19 @@ function _writeListItems(
 		buf.writeS(remapLocalUiUrl(context, item.selectedIcon ?? null));
 		buf.writeS(item.name ?? null);
 		const controllerParts = item.controllers?.split(',') ?? [];
+		const reference =
+			context.effectiveResourceIds && item.controllers
+				? parseURL(item.url || child.getDefaultItem?.() || '')
+				: null;
+		const target =
+			reference && doc.getRoot().getPackageById(reference.packageId)?.getResourceById(reference.resourceId);
+		const definition = target && 'listControllers' in target ? target : undefined;
 		const controllerCountPos = buf.pos;
 		buf.writeInt16(0);
 		let controllerCount = 0;
 		for (let index = 0; index < controllerParts.length; index += 2) {
 			const controllerName = controllerParts[index];
-			if (!controllerName) continue;
+			if (!controllerName || (definition && !definition.getController(controllerName))) continue;
 			buf.writeS(controllerName);
 			buf.writeS(controllerParts[index + 1] ?? '');
 			controllerCount += 1;
@@ -907,6 +940,7 @@ function _writeChildBlock4Component(
 	comp: Component,
 	context: ResourceReferenceEncodingContext,
 	version: number,
+	doc: Document,
 ): void {
 	// 1. pageController index
 	const pageCtrlName = child.getPageController?.() ?? null;
@@ -922,11 +956,18 @@ function _writeChildBlock4Component(
 	const ctrlStr = child.getControllerOverrides?.() ?? '';
 	if (ctrlStr) {
 		const parts = ctrlStr.split(',');
+		// Old XML can still refer to a renamed controller. Only prune when the
+		// referenced definition is available and its controllers can be checked.
+		const target = doc
+			.getRoot()
+			.getPackageById(child.getPackageId?.() || context.packageId)
+			?.getResourceById(child.getSrc?.() || '');
+		const definition = target && 'listControllers' in target ? target : undefined;
 		const cntPos = buf.pos;
 		buf.writeInt16(0); // placeholder for count
 		let count = 0;
 		for (let i = 0; i < parts.length; i += 2) {
-			if (parts[i]) {
+			if (parts[i] && (!definition || definition.getController(parts[i]))) {
 				buf.writeS(parts[i]);
 				buf.writeS(parts[i + 1] ?? '');
 				count++;

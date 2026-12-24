@@ -5,6 +5,7 @@ import type { Gear } from './gear.js';
 
 export interface IGObject extends IExtensibleProperty {
 	id: string;
+	explicitZeroSize: boolean;
 	sourceWidth: number;
 	sourceHeight: number;
 	initWidth: number;
@@ -53,6 +54,7 @@ export class GObject<
 	protected getDefaults(): Nullable<TProps> {
 		return Object.assign(super.getDefaults(), {
 			id: '',
+			explicitZeroSize: false,
 			sourceWidth: 0,
 			sourceHeight: 0,
 			initWidth: 0,
@@ -97,6 +99,13 @@ export class GObject<
 		return this.setObjectProp('id', id);
 	}
 
+	/** Preserve an explicit size="0,0" independently of an omitted instance size. */
+	public getExplicitZeroSize(): boolean {
+		return this.getObjectProp('explicitZeroSize');
+	}
+	public setExplicitZeroSize(value: boolean): this {
+		return this.setObjectProp('explicitZeroSize', value);
+	}
 	public getSourceWidth(): number {
 		return this.getObjectProp('sourceWidth');
 	}

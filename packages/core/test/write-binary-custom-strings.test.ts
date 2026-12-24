@@ -677,6 +677,17 @@ test('binary writer: preserves static list item controller overrides', async (t)
 			writtenList?.getListItems().map((entry) => entry.controllers),
 			['bg,0,type,0', 'bg,1,type,1', 'bg,0,type,2'],
 		);
+		item.addController(doc.createController('bg'));
+		await new NodeIO().writeBinary(doc, outPath, {
+			packageContext: {
+				effectiveResourceIds: new Map(),
+				publishedResourceIds: new Set(['host1', 'item1']),
+				publishedFiles: new Map(),
+				includeBranches: false,
+			},
+		});
+		const published = getComponentRawBinary(await fs.readFile(outPath), 'ListControllerPkg', 'Host');
+		t.deepEqual(readListItemLengths(published, 0), [20, 20, 20]);
 	} finally {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	}
@@ -937,6 +948,8 @@ test('binary writer: emits version 7 text and loader extension fields', async (t
 
 	comp.addChild(text);
 	comp.addChild(loader);
+	comp.addChild(doc.createGLoader('empty').setId('n2'));
+	comp.addChild(doc.createGLoader3D('empty3D').setId('n3'));
 	pkg.addResource(comp);
 
 	const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'openfairygui-version7-'));
@@ -960,6 +973,7 @@ test('binary writer: emits version 7 text and loader extension fields', async (t
 
 		let sawText = false;
 		let sawLoader = false;
+		const emptyLoaders: string[] = [];
 
 		for (let i = 0; i < childCount; i++) {
 			const dataLen = view.getUint16(pos, false);
@@ -1003,6 +1017,14 @@ test('binary writer: emits version 7 text and loader extension fields', async (t
 				t.is(view.getFloat32(state.pos, false), 0, 'TMP placeholder 3 is zero');
 			}
 
+			if (id === 'n2' || id === 'n3') {
+				t.is(view.getUint16(childPos + block5Offset, false), 65534, 'missing loader URL must use NULL_INDEX');
+				if (id === 'n3') {
+					t.is(view.getUint16(childPos + block5Offset + 7, false), 65534, 'missing animation');
+					t.is(view.getUint16(childPos + block5Offset + 9, false), 65534, 'missing skin');
+				}
+				emptyLoaders.push(id);
+			}
 			if (id === 'n1') {
 				sawLoader = true;
 				const state = { pos: childPos + block5Offset };
@@ -1025,6 +1047,7 @@ test('binary writer: emits version 7 text and loader extension fields', async (t
 
 		t.true(sawText, 'should find text child');
 		t.true(sawLoader, 'should find loader child');
+		t.deepEqual(emptyLoaders, ['n2', 'n3']);
 	} finally {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	}
@@ -1358,7 +1381,7 @@ test('binary writer: emits version 6 transition and gear animation names', async
 	item.setTween(true);
 	item.setDuration(1);
 	item.setStartValue(['12', 'p', 'walk', 'skinA']);
-	item.setEndValue(['24', 's', 'run', 'skinB']);
+	item.setEndValue(['24', 's', 'run', '-']);
 	trans.addItem(item);
 
 	comp.addChild(movieClip);
@@ -1420,7 +1443,7 @@ test('binary writer: emits version 6 transition and gear animation names', async
 		const endAnimationNameIndex = readStringIndex(view, endState);
 		const endSkinNameIndex = readStringIndex(view, endState);
 		t.is(stringTable[endAnimationNameIndex], 'run');
-		t.is(stringTable[endSkinNameIndex], 'skinB');
+		t.is(endSkinNameIndex, 65534, 'a dash keeps the existing animation skin');
 
 		const block2Offset = view.getUint32(2 + 4 * 2, false);
 		let childPos = block2Offset;

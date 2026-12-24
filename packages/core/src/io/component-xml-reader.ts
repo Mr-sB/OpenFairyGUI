@@ -187,6 +187,15 @@ function getOrderedElementEntries(entries: OrderedXmlEntry[]): OrderedXmlEntry[]
 	return entries.filter((entry) => Object.keys(entry).some((key) => key !== ':@' && key !== '#text'));
 }
 
+// Preserve user-visible whitespace without changing numeric or structural attributes.
+function displayTextAttrs(attrs: Record<string, unknown>, raw: Record<string, unknown>): Record<string, unknown> {
+	const result = { ...attrs };
+	for (const key of ['text', 'title', 'selectedTitle', 'prompt']) {
+		if (typeof raw[key] === 'string') result[key] = raw[key];
+	}
+	return result;
+}
+
 function normalizeOrderedChildren(
 	entries: OrderedXmlEntry[],
 	rawEntries: OrderedXmlEntry[] = [],
@@ -206,7 +215,7 @@ function normalizeOrderedChildren(
 			const normalizedAttrs =
 				tagName === 'property' && typeof rawAttrs.value === 'string'
 					? { ...attrs, value: rawAttrs.value }
-					: attrs;
+					: displayTextAttrs(attrs, rawAttrs);
 			const normalizedValue =
 				Object.keys(normalizedChildren).length > 0
 					? { ...normalizedAttrs, ...normalizedChildren }
@@ -252,7 +261,7 @@ function getOrderedDisplayListItems(xmlContent: string): Array<{ tagName: string
 				tagName: rawTagName.toLowerCase(),
 				attrs: {
 					...rawAttrs,
-					...attrs,
+					...displayTextAttrs(attrs, (rawEntry[':@'] as Record<string, unknown> | undefined) ?? {}),
 					...normalizeOrderedChildren(nestedEntries, rawNestedEntries),
 				} as DisplayObjectXmlNode,
 			},

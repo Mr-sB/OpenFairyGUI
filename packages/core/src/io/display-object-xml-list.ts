@@ -155,7 +155,10 @@ export function createListDisplayObject(
 	}
 	const autoResizeItem = readXmlAttr<string | boolean>(attrs, PROJECT_XML_PROTOCOL.list.attrs.autoResizeItem);
 	g.setAutoResizeItem?.(
-		autoResizeItem === undefined ? getDefaultListAutoResizeItem(g.getLayout?.() ?? 0) : parseBool(autoResizeItem),
+		// The legacy underscore spelling is read as a column without automatic sizing.
+		autoResizeItem === undefined
+			? layout !== 'single_column' && getDefaultListAutoResizeItem(g.getLayout?.() ?? 0)
+			: parseBool(autoResizeItem),
 	);
 	const childrenRenderOrder = readXmlAttr<string>(attrs, PROJECT_XML_PROTOCOL.list.attrs.childrenRenderOrder);
 	if (childrenRenderOrder) {

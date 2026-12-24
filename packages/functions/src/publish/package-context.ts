@@ -11,6 +11,7 @@ import type {
 	SpineResource,
 	SwfResource,
 } from '@openfairygui/core';
+import { ProjectType } from '@openfairygui/core';
 import type { AtlasRasterBackend } from './contracts.js';
 import { collectPackageResourceReferences } from './resource-references.js';
 import { getPublishTargetProfile } from './target-profiles.js';
@@ -438,6 +439,14 @@ export function collectPackagePublishContext(
 					exportedResourceIds.add(resolvedRequiredId);
 					changed = true;
 				}
+			}
+		}
+		// Unity consumes the skeleton's textures and atlas metadata from their original
+		// sidecar names. A second image item would reference a non-existent atlas sprite.
+		if (options.projectType === ProjectType.Unity) {
+			for (const id of skeletonDependencyImageIds) sourcePublishedResourceIds.delete(id);
+			for (const id of skeletonDependencyMiscIds) {
+				if (!referencedIds.has(id)) sourcePublishedResourceIds.delete(id);
 			}
 		}
 		return {

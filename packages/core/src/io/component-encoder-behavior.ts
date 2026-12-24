@@ -5,13 +5,14 @@ import type { ResourceReferenceEncodingContext } from './component-encoder-share
 import type { MarginLike, RelationOwner } from './component-encoder-shared.js';
 import {
 	getRuntimeChildIndexMap,
+	getEditorGroupIds,
 	getRuntimeChildren,
 	remapLocalResourceId,
 	remapLocalUiUrl,
 } from './component-encoder-shared.js';
 import type { WriteBuffer } from './write-buffer.js';
 
-export function writeComponentHeader(buf: WriteBuffer, comp: Component): void {
+export function writeComponentHeader(buf: WriteBuffer, comp: Component, publishing = false): void {
 	const w = comp.getWidth?.() ?? 0;
 	const h = comp.getHeight?.() ?? 0;
 	buf.writeInt32(w); // sourceWidth
@@ -34,7 +35,7 @@ export function writeComponentHeader(buf: WriteBuffer, comp: Component): void {
 	// Pivot
 	const pivotX = comp.getPivotX?.() ?? 0;
 	const pivotY = comp.getPivotY?.() ?? 0;
-	const hasPivot = pivotX !== 0 || pivotY !== 0 || comp.getPivotAsAnchor();
+	const hasPivot = pivotX !== 0 || pivotY !== 0 || (!publishing && comp.getPivotAsAnchor());
 	buf.writeBool(hasPivot);
 	if (hasPivot) {
 		buf.writeFloat32(pivotX);
@@ -212,13 +213,14 @@ export function writeControllers(buf: WriteBuffer, comp: Component, version = 2)
 /** Map property type to GObject type index used in binary format. */
 
 export function writeComponentRelations(buf: WriteBuffer, comp: Component): void {
-	writeRelations(buf, comp as RelationOwner, getRuntimeChildIndexMap(comp));
+	writeRelations(buf, comp as RelationOwner, getRuntimeChildIndexMap(comp), getEditorGroupIds(comp));
 }
 
 export function writeRelations(
 	buf: WriteBuffer,
 	obj: RelationOwner,
 	childIndexById?: ReadonlyMap<string, number>,
+	editorGroupIds?: ReadonlySet<string>,
 ): void {
 	const relationDefs: Array<{ target: string; type: number; usePercent: boolean }> = obj.getRelations?.() ?? [];
 
@@ -226,6 +228,11 @@ export function writeRelations(
 	const grouped = new Map<string, Array<{ type: number; usePercent: boolean }>>();
 	for (const rel of relationDefs) {
 		const key = rel.target ?? '';
+		// Editor-only groups have no runtime child index. A relation to one must
+		// not turn into a relation to the parent (-1).
+		if (editorGroupIds?.has(key)) continue;
+		// A dangling named target must not become an implicit parent relation.
+		if (key && childIndexById && !childIndexById.has(key) && !/^-?\d+$/.test(key)) continue;
 		if (!grouped.has(key)) grouped.set(key, []);
 		grouped.get(key)!.push({ type: rel.type, usePercent: rel.usePercent });
 	}
@@ -259,7 +266,8 @@ export function writeAdvancedProps(
 	version: number,
 ): void {
 	// customData — noCache
-	buf.writeSEx(comp.getCustomData?.() ?? null, true);
+	// The editor exposes the root remark through GComponent.baseUserData.
+	buf.writeSEx(comp.getCustomData?.() || comp.getRemark?.() || null, true);
 	buf.writeBool(comp.getOpaque?.() ?? true); // opaque
 	// mask
 	const maskId = comp.getMask?.();
@@ -297,8 +305,8 @@ export function writeAdvancedProps(
 		buf.writeInt32(0); // i2
 	}
 	if (version >= 5) {
-		buf.writeS(remapLocalUiUrl(context, comp.getAddedToStageSound?.() ?? null));
-		buf.writeS(remapLocalUiUrl(context, comp.getRemovedFromStageSound?.() ?? null));
+		buf.writeS(remapLocalUiUrl(context, comp.getAddedToStageSound?.() || null));
+		buf.writeS(remapLocalUiUrl(context, comp.getRemovedFromStageSound?.() || null));
 	}
 }
 
@@ -316,7 +324,7 @@ export function writeExtensionDef(
 	switch (extType) {
 		case 'Button': {
 			buf.writeUint8(comp.getButtonMode?.() ?? 0); // mode
-			buf.writeS(remapLocalUiUrl(context, comp.getSound?.() ?? null)); // sound
+			buf.writeS(remapLocalUiUrl(context, comp.getSound?.() || null)); // sound
 			buf.writeFloat32(comp.getSoundVolumeScale?.() ?? 1); // soundVolumeScale
 			buf.writeUint8(comp.getDownEffect?.() ?? 0); // downEffect
 			buf.writeFloat32(comp.getDownEffectValue?.() ?? 0.8); // downEffectValue
@@ -326,7 +334,7 @@ export function writeExtensionDef(
 			// No definition data
 			break;
 		case 'ComboBox': {
-			buf.writeS(remapLocalUiUrl(context, comp.getDropdown?.() ?? null)); // dropdown resource URL
+			buf.writeS(remapLocalUiUrl(context, comp.getDropdown?.() || null)); // dropdown resource URL
 			break;
 		}
 		case 'ProgressBar': {

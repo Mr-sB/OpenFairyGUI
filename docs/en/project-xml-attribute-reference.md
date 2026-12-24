@@ -821,3 +821,7 @@ Supports direct `<action>` and `<remark page="..." value="..."/>` child elements
 | Add an alias | Update the canonical/alias mapping together |
 | Change tag naming or `displayList` variants | Update [Project XML DisplayList Tag Alignment](./project-xml-displaylist-variants.md) together |
 | Protocol-document boundary | Describe only the XML protocol, without internal storage or implementation-alignment details |
+
+### Component remarks and visible text
+
+The component root stores `remark` in project XML. Publishing uses it as the component's runtime user data when no nonempty `customData` is provided. The display attributes `text`, `title`, `selectedTitle` and `prompt` preserve surrounding whitespace.

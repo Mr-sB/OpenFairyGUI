@@ -42,8 +42,8 @@ export function writeComponentInstanceXmlNode(
 			writeXmlAttr(extAttrs, extSpecs.title, object.getInstanceTitle());
 		if (object.getInstanceSelectedTitle() && extSpecs.selectedTitle)
 			writeXmlAttr(extAttrs, extSpecs.selectedTitle, object.getInstanceSelectedTitle());
-		if (object.getInstanceIcon() && extSpecs.icon) writeXmlAttr(extAttrs, extSpecs.icon, object.getInstanceIcon());
-		if (object.getInstanceSelectedIcon() && extSpecs.selectedIcon)
+		if (object.hasInstanceIcon() && extSpecs.icon) writeXmlAttr(extAttrs, extSpecs.icon, object.getInstanceIcon());
+		if (object.hasInstanceIcon(true) && extSpecs.selectedIcon)
 			writeXmlAttr(extAttrs, extSpecs.selectedIcon, object.getInstanceSelectedIcon());
 		if (object.getInstanceTitleColor() && extSpecs.titleColor)
 			writeXmlAttr(extAttrs, extSpecs.titleColor, object.getInstanceTitleColor());

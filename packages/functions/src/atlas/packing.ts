@@ -1,4 +1,4 @@
-import type { Document, ILogger, Package } from '@openfairygui/core';
+import { ProjectType, type Document, type ILogger, type Package } from '@openfairygui/core';
 import type { AtlasOptions } from '../atlas.js';
 import { COMPAT_NODE_RECT_FLAGS, type CompatNodeRect, type CompatPage } from '../max-rects-compat.js';
 import { MaxRectsPackerCompat } from '../max-rects-packer-compat.js';
@@ -285,16 +285,38 @@ async function emitStandaloneAtlasGroup(
 	},
 ): Promise<number> {
 	if (group.inputs.length === 0) return 0;
-	const pages = packAtlasPages(
-		group.inputs,
-		context.options,
-		true,
-		group.sizeMode === 'npot'
-			? { powerOfTwo: false, multipleOfFour: false, square: false }
-			: group.sizeMode === 'multipleOf4'
-				? { powerOfTwo: false, multipleOfFour: true, square: false }
-				: undefined,
-	);
+	const image =
+		context.options.projectType === ProjectType.Unity &&
+		group.inputs.length === 1 &&
+		group.inputs[0].sourceKind === 'image'
+			? group.inputs[0]
+			: null;
+	// A standalone image has no neighbours. It is not constrained by the shared atlas
+	// page size and needs neither a packing margin nor a transparent gutter.
+	const pages: CompatPage[] =
+		image && image.width > 0 && image.height > 0
+			? [
+					{
+						width: image.width,
+						height: image.height,
+						occupancy: 1,
+						remainingRects: [],
+						outputRects: [inputToCompatRect(image, 0)],
+					},
+				]
+			: packAtlasPages(
+					group.inputs,
+					context.options.projectType === ProjectType.Unity &&
+						group.inputs[0].sourceKind === 'movieclip-frame'
+						? { ...context.options, padding: 1 }
+						: context.options,
+					true,
+					group.sizeMode === 'npot'
+						? { powerOfTwo: false, multipleOfFour: false, square: false }
+						: group.sizeMode === 'multipleOf4'
+							? { powerOfTwo: false, multipleOfFour: true, square: false }
+							: undefined,
+				);
 	assertPackedInputCoverage(pages, group.inputs.length, `standalone texture in package "${pkg.getName()}"`);
 
 	const publishedResourceId = getPublishedItemId(group.resource, context.options.publishResources);
@@ -356,7 +378,9 @@ function packAtlasPages(
 	const hasDuplicatePadding = inputs.some((input) => {
 		return isImageResource(input.resource) && input.resource.getDuplicatePadding?.() === true;
 	});
+	const editorSort = options.projectType === ProjectType.Unity && !options.preserveInputOrderOnTie;
 	const packer = new MaxRectsPackerCompat({
+		editorSort,
 		pot: sizeOverrides?.powerOfTwo ?? options.powerOfTwo,
 		mof: sizeOverrides?.multipleOfFour ?? options.multipleOfFour,
 		padding: options.padding,
@@ -372,7 +396,20 @@ function packAtlasPages(
 		multiPage: forceSinglePage ? false : options.multiPage,
 		preserveInputOrderOnTie: options.preserveInputOrderOnTie,
 	});
-	return packer.pack(inputs.map((input, index) => inputToCompatRect(input, index))) ?? [];
+	const rects = inputs.map((input, index) => inputToCompatRect(input, index));
+	if (editorSort) {
+		// Start with the same non-exported / type / ID ordering as the binary writer.
+		rects.sort((a, b) => {
+			const left = inputs[a.index].resource;
+			const right = inputs[b.index].resource;
+			return (
+				Number(left.getExported()) - Number(right.getExported()) ||
+				left.propertyType.localeCompare(right.propertyType) ||
+				left.getId().localeCompare(right.getId())
+			);
+		});
+	}
+	return packer.pack(rects) ?? [];
 }
 
 function assertPackedInputCoverage(
@@ -504,11 +541,12 @@ async function writeAtlasPageImage(
 					continue;
 				}
 				const filePath = resolveImagePath(input.resource, pkg, options.basePath!);
-				imageBuffer = await encoder(filePath).toBuffer();
+				imageBuffer = await encoder(filePath).png().toBuffer();
 			}
 			if (packedRect.rotated) {
 				imageBuffer = await encoder(imageBuffer)
 					.rotate(clockwiseRotation ? 90 : 270)
+					.png()
 					.toBuffer();
 			}
 			compositeInputs.push({
@@ -589,14 +627,17 @@ async function writeAtlasPageImage(
 	const outputRoot = trimTrailingSlashes(options.outputPath);
 	const safeAtlasFileName = assertSafeOutputFileName(atlasFileName, 'atlas filename');
 	const outputFile = `${outputRoot}/${safeAtlasFileName}`;
-	const atlasPipeline = encoder({
-		create: {
-			width: page.width,
-			height: page.height,
-			channels: 4 as const,
-			background: { r: 0, g: 0, b: 0, alpha: 0 },
-		},
-	}).composite(compositeInputs);
+	const atlasPipeline =
+		encoder.copyAtlas && options.projectType === ProjectType.Unity
+			? await encoder.copyAtlas(page.width, page.height, compositeInputs)
+			: encoder({
+					create: {
+						width: page.width,
+						height: page.height,
+						channels: 4 as const,
+						background: { r: 0, g: 0, b: 0, alpha: 0 },
+					},
+				}).composite(compositeInputs);
 	if (options.extractAlpha) {
 		const atlasBuffer = await atlasPipeline.png().toBuffer();
 		await encoder(atlasBuffer).removeAlpha().png().toFile(outputFile);
@@ -880,7 +921,7 @@ function normalizeFolderPath(rawPath: string | undefined): string {
 	return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 }
 
-function buildFolderAtlasMap(pkg: Package): Map<string, string> {
+export function buildFolderAtlasMap(pkg: Package): Map<string, string> {
 	const map = new Map<string, string>();
 	for (const folder of pkg.listResourceFolders?.() ?? []) {
 		const atlas = folder.atlas?.trim() ?? '';
@@ -891,7 +932,7 @@ function buildFolderAtlasMap(pkg: Package): Map<string, string> {
 	return map;
 }
 
-function getResourceTextureSetMode(
+export function getResourceTextureSetMode(
 	resource: PackInputResource,
 	folderAtlasMap: ReadonlyMap<string, string>,
 	maxAtlasIndex: number,
@@ -958,7 +999,12 @@ function groupStandaloneInputs(
 		const rawBranchName = getInputBranchName(input);
 		const branchName = options.separatedAtlasForBranch ? rawBranchName : '';
 		const branchOrdinal = branchOrdinalByName.get(rawBranchName) ?? 0;
-		const mode = getResourceTextureSetMode(input.resource, folderAtlasMap, options.maxAtlasIndex ?? 10);
+		const requested = getResourceTextureSetMode(input.resource, folderAtlasMap, options.maxAtlasIndex ?? 10);
+		// Unity publishes the default set and explicit set 0 together, using atlas0_N for overflow.
+		const mode =
+			options.projectType === ProjectType.Unity && !options.separatedAtlasForBranch && requested.kind === 'auto'
+				? { kind: 'page' as const, pageIndex: 0 }
+				: requested;
 		if (mode.kind === 'standalone') {
 			const resourceId = getPublishedItemId(input.resource, options.publishResources);
 			const key = `${branchName}\u0000${resourceId}`;

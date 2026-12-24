@@ -71,7 +71,7 @@ export interface AtlasRasterPipeline {
 	resize(options: { width: number; height: number; fit?: 'fill' }): AtlasRasterPipeline;
 	raw(): AtlasRasterPipeline;
 	extract(options: { left: number; top: number; width: number; height: number }): AtlasRasterPipeline;
-	png(): AtlasRasterPipeline;
+	png(options?: { adaptiveFiltering?: boolean }): AtlasRasterPipeline;
 	rotate(angle: number): AtlasRasterPipeline;
 	composite(inputs: AtlasRasterCompositeInput[]): AtlasRasterPipeline;
 	metadata(): Promise<AtlasRasterMetadata>;
@@ -80,4 +80,8 @@ export interface AtlasRasterPipeline {
 	toFile(path: string): Promise<unknown>;
 }
 
-export type AtlasRasterBackend = (input: AtlasRasterInput) => AtlasRasterPipeline;
+export interface AtlasRasterBackend {
+	(input: AtlasRasterInput): AtlasRasterPipeline;
+	/** Copy disjoint rectangles without alpha blending or colour conversion. */
+	copyAtlas?(width: number, height: number, layers: AtlasRasterCompositeInput[]): Promise<AtlasRasterPipeline>;
+}

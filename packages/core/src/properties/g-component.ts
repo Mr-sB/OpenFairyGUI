@@ -40,8 +40,8 @@ export interface IGComponent extends IGObject {
 	instanceExtType: string;
 	instanceTitle: string;
 	instanceSelectedTitle: string;
-	instanceIcon: string;
-	instanceSelectedIcon: string;
+	instanceIcon: string | null;
+	instanceSelectedIcon: string | null;
 	instanceTitleColor: string;
 	instanceTitleFontSize: number;
 	instanceController: string;
@@ -114,8 +114,8 @@ export class GComponent<
 			instanceExtType: '',
 			instanceTitle: '',
 			instanceSelectedTitle: '',
-			instanceIcon: '',
-			instanceSelectedIcon: '',
+			instanceIcon: null,
+			instanceSelectedIcon: null,
 			instanceTitleColor: '',
 			instanceTitleFontSize: 0,
 			instanceController: '',
@@ -386,17 +386,25 @@ export class GComponent<
 		return this.setComponentProp('instanceSelectedTitle', v);
 	}
 
+	/** A missing icon inherits the referenced component's value. An explicit empty string clears it. */
+	public hasInstanceIcon(selected = false): boolean {
+		if (this.propertyType !== 'GComponent') {
+			return !!(selected ? this.getInstanceSelectedIcon() : this.getInstanceIcon());
+		}
+		return this.getComponentProp(selected ? 'instanceSelectedIcon' : 'instanceIcon') != null;
+	}
+
 	public getInstanceIcon(): string {
 		return firstString(this.getComponentProp('instanceIcon'));
 	}
-	public setInstanceIcon(v: string): this {
+	public setInstanceIcon(v: string | null): this {
 		return this.setComponentProp('instanceIcon', v);
 	}
 
 	public getInstanceSelectedIcon(): string {
 		return firstString(this.getComponentProp('instanceSelectedIcon'));
 	}
-	public setInstanceSelectedIcon(v: string): this {
+	public setInstanceSelectedIcon(v: string | null): this {
 		return this.setComponentProp('instanceSelectedIcon', v);
 	}
 

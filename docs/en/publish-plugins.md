@@ -130,3 +130,15 @@ When one feature must support both FairyGUI Editor and OpenFairyGUI automation, 
 - Plugin loading requires Node.js.
 - Plugins are not part of browser-safe authoring sessions.
 - The plugin API follows the current implementation and does not promise compatibility with the FairyGUI Editor plugin API.
+
+## Local Unity AutoCodeGen adapter
+
+After `pnpm build`, run the following from the repository root on macOS or Linux with a trusted project plugin.
+
+```sh
+node scripts/publish-unity.mjs /path/UIProject/Game.fairy --trust-autocodegen --lua lua5.3
+```
+
+The script publishes the main project using configured paths with Node plugins disabled, then runs the project's `plugins/AutoCodeGen/main.lua` with Lua 5.3 or later. Add `--code-only` for bindings only. For assets only, use `ofgui publish /path/UIProject/Game.fairy --no-plugins`.
+
+This adapter provides component lists, file queries and menu stubs for this plugin only. Other editor plugins, interactive menus and the import queue are unsupported. Resolve any `autoGenCache/pendingImports.json` in the editor first. The interpreter and plugin run with your privileges and can write outside the project. Review the plugin and its configuration and use a clean working copy. Code generation failures exit nonzero. Resource and code writes are separate and completed writes are not rolled back.

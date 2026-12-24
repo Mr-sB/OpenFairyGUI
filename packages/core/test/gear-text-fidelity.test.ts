@@ -199,3 +199,128 @@ test('project XML rejects pipe page values and duplicate gear types before any f
 	});
 	t.deepEqual(mutations, []);
 });
+
+test('published loader inherits its URL when GearIcon has an empty default', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-icon-default-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = createDocument('');
+	const child = doc.getRoot().getPackage('Gears')!.getComponent('Host')!.listChildren()[1]!;
+	if (child.propertyType !== 'GLoader') throw new Error('Expected loader');
+	(child as ReturnType<Document['createGLoader']>).setUrl('ui://gearpkg1icon');
+	const io = new NodeIO();
+	const binary = path.join(dir, 'Gears.fui');
+	await io.writeBinary(doc, binary);
+	const [text, icon] = getGears(await io.readBinary(binary));
+	t.is(text.getDefaultValue(), '');
+	t.is(icon.getDefaultValue(), null);
+	t.is(icon.getPageValues()['1'], '');
+});
+
+test('XML and binary distinguish inherited and explicitly cleared button icons, preserving visible whitespace', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-icon-instance-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = createDocument(null, 'plain');
+	const host = doc.getRoot().getPackage('Gears')!.getComponent('Host')!;
+	const io = new NodeIO();
+	const project = path.join(dir, 'Gears.fairy');
+	const binary = path.join(dir, 'Gears.fui');
+	host.addChild(doc.createGComponent('inherit').setId('c1').setInstanceExtType('Button').setInstanceTitle('  ok '));
+	host.addChild(
+		doc
+			.createGComponent('clear')
+			.setId('c2')
+			.setInstanceExtType('Button')
+			.setInstanceIcon('')
+			.setInstanceSelectedIcon(''),
+	);
+	host.addChild(doc.createGTextField('space').setId('s').setText('  '));
+	await io.writeProject(doc, project);
+	const xmlDoc = await io.readProject(project);
+	await io.writeBinary(xmlDoc, binary);
+	for (const copy of [xmlDoc, await io.readBinary(binary)]) {
+		const children = copy.getRoot().getPackage('Gears')!.getComponent('Host')!.listChildren();
+		const [inherit, clear] = children.slice(2, 4) as ReturnType<Document['createGComponent']>[];
+		t.is(inherit.getInstanceTitle(), '  ok ');
+		t.false(inherit.hasInstanceIcon());
+		t.false(inherit.hasInstanceIcon(true));
+		t.true(clear.hasInstanceIcon());
+		t.true(clear.hasInstanceIcon(true));
+		t.is(clear.getInstanceIcon(), '');
+		t.is((children[4] as ReturnType<Document['createGTextField']>).getText(), '  ');
+	}
+});
+
+test('root remark supplies base user data and stale overrides are removed only for known targets', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-remark-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = createDocument(null);
+	const pkg = doc.getRoot().getPackage('Gears')!;
+	const host = pkg.getComponent('Host')!.setRemark('{"mask":true}');
+	const instance = doc
+		.createGComponent('instance')
+		.setId('b')
+		.setSrc('host')
+		.setControllerOverrides('state,1,obsolete,2');
+	const other = doc.createComponent('Other').setId('other').setCustomData('explicit').setRemark('other');
+	other.addChild(instance);
+	pkg.addResource(other);
+	const io = new NodeIO();
+	const binary = path.join(dir, 'Gears.fui');
+	await io.writeBinary(doc, binary);
+	const output = (await io.readBinary(binary)).getRoot().getPackage('Gears')!;
+	t.is(output.getComponent('Host')!.getCustomData(), host.getRemark());
+	const copy = output.getComponent('Other')!;
+	t.is(copy.getCustomData(), 'explicit');
+	t.is((copy.listChildren()[0] as ReturnType<Document['createGComponent']>).getControllerOverrides(), 'state,1');
+});
+
+test('button gear inherits the instance title between mapped pages and retains explicit zero size', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-gear-instance-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = createDocument('');
+	const host = doc.getRoot().getPackage('Gears')!.getComponent('Host')!;
+	const button = doc
+		.createGComponent('button')
+		.setId('button')
+		.setInstanceExtType('Button')
+		.setInstanceTitle('Recruit')
+		.setExplicitZeroSize(true);
+	button.addGear(
+		doc
+			.createGear()
+			.setGearType(GearType.Text)
+			.setController(host.listControllers()[0])
+			.setPages('0,2')
+			.setPageValues({ '0': 'Recruit', '2': 'Deploy' })
+			.setDefaultValue(''),
+	);
+	host.addChild(button);
+	const io = new NodeIO();
+	const binary = path.join(dir, 'Gears.fui');
+	await io.writeBinary(doc, binary);
+	const child = (await io.readBinary(binary)).getRoot().getPackage('Gears')!.getComponent('Host')!.listChildren()[2];
+	t.true(child.getExplicitZeroSize());
+	t.is(child.listGears()[0].getDefaultValue(), null);
+	t.is(child.listGears()[0].getPageValue('2'), 'Deploy');
+});
+
+test('project publishing clears empty Text/Icon states and inherits omitted defaults', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-published-gears-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const doc = createDocument('');
+	const io = new NodeIO();
+	const binary = path.join(dir, 'Gears.fui');
+	await io.writeBinary(doc, binary, {
+		packageContext: {
+			effectiveResourceIds: new Map(),
+			publishedResourceIds: new Set(['host']),
+			publishedFiles: new Map(),
+			includeBranches: false,
+		},
+	});
+	for (const gear of getGears(await io.readBinary(binary))) {
+		t.is(gear.getDefaultValue(), null);
+		t.is(gear.getPageValues()['1'], '');
+		t.is(gear.getPageValues()['2'], '-');
+	}
+});

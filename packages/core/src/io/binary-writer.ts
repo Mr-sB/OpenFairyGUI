@@ -5,7 +5,7 @@ import type { Document } from '../document.js';
 import type { Atlas } from '../properties/atlas.js';
 import type { Package } from '../properties/package.js';
 import type { ImageResource } from '../properties/image-resource.js';
-import { FGUI_MAGIC, type ProjectType } from '../constants.js';
+import { FGUI_MAGIC, ProjectType } from '../constants.js';
 import { usesClockwiseAtlasRotation } from '../project-types.js';
 import { WriteBuffer } from './write-buffer.js';
 import { encodeComponent } from './component-encoder.js';
@@ -609,7 +609,15 @@ export class BinaryWriter {
 				const unrotatedHeight = sp.rotated && !clockwiseAtlasRotation ? sp.w : sp.h;
 				const originalWidth = ow || unrotatedWidth;
 				const originalHeight = oh || unrotatedHeight;
+				// Unity Editor stores the original rectangle for every packed image,
+				// including images whose transparent border was already empty.
+				const packedUnityImage =
+					context &&
+					projectType === ProjectType.Unity &&
+					isPackageItemSprite &&
+					/^atlas\d+$/.test(sp.atlasId);
 				const hasOriginal =
+					!!packedUnityImage ||
 					(isPackageItemSprite && sp.rotated) ||
 					ox !== 0 ||
 					oy !== 0 ||

@@ -7,6 +7,7 @@ import { NodeIO } from '@openfairygui/core/node';
 import { getFixturePath, getFixtureProjectPath } from '@openfairygui/test-utils';
 import sharpImplementation from 'sharp';
 import {
+	atlas,
 	PUBLISH_TARGET_PROFILES,
 	assertPublishableTargetProfile,
 	getPublishTargetProfile,
@@ -4251,4 +4252,78 @@ test('publish: official FairyGUI-unreal-example sample matches reference .fui re
 	} finally {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	}
+});
+
+test('Unity standalone textures exceed the shared page size without cropping or lossy intermediate encoding', async (t) => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ofgui-unity-pixels-'));
+	t.teardown(() => fs.rm(dir, { recursive: true, force: true }));
+	const document = new Document();
+	document.getRoot().setProjectType(ProjectType.Unity);
+	const pkg = document.createPackage('Tiles').setId('tiles001');
+	const assets = path.join(dir, 'assets');
+	const output = path.join(dir, 'out');
+	await fs.mkdir(path.join(assets, 'Tiles'), { recursive: true });
+	const data = Buffer.alloc(33 * 19 * 4);
+	for (let i = 4; i < data.length - 4; i += 4) data.set([i % 255, 189, 33, 85], i);
+	for (const id of ['rgba', 'jpeg']) {
+		const img = sharpImplementation(data, { raw: { width: 33, height: 19, channels: 4 } });
+		const bytes = await (id === 'rgba' ? img.png() : img.jpeg()).toBuffer();
+		await fs.writeFile(path.join(assets, 'Tiles', id + '.png'), bytes);
+		pkg.addResource(
+			document
+				.createImageResource(id)
+				.setFileName(id + '.png')
+				.setPath('/')
+				.setId(id)
+				.setWidth(33)
+				.setHeight(19)
+				.setExported(true)
+				.setTextureSetMode('alone_npot'),
+		);
+	}
+	await publishNode({ document, output, assetsPath: assets, plugins: [], atlas: { maxSize: 16, trimImage: true } });
+	for (const id of ['rgba', 'jpeg']) {
+		const actual = await sharpImplementation(path.join(output, 'Tiles_atlas_' + id + '.png'))
+			.ensureAlpha()
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+		const expected = await sharpImplementation(path.join(assets, 'Tiles', id + '.png'))
+			.ensureAlpha()
+			.raw()
+			.toBuffer();
+		t.is(actual.info.width, 33);
+		t.is(actual.info.height, 19);
+		t.true(actual.data.equals(expected));
+	}
+});
+
+test('Unity explicit page zero and automatic images share one numbered atlas series', async (t) => {
+	const document = new Document();
+	const pkg = document.createPackage('Tiles').setId('tiles001');
+	for (const [id, mode] of [
+		['c', '0'],
+		['b', ''],
+		['a', ''],
+	]) {
+		pkg.addResource(
+			document
+				.createImageResource(id)
+				.setId(id)
+				.setWidth(28)
+				.setHeight(28)
+				.setTextureSetMode(mode)
+				.setExported(true),
+		);
+	}
+	await document.transform(
+		atlas({ projectType: ProjectType.Unity, maxSize: 32, multiPage: true, allowRotation: false }),
+	);
+	t.deepEqual(
+		pkg.listAtlases().map((a) => a.getFile()),
+		['Tiles_atlas0.png', 'Tiles_atlas0_1.png', 'Tiles_atlas0_2.png'],
+	);
+	t.deepEqual(
+		pkg.listAtlases().map((a) => a.listSprites()[0].getItemId()),
+		['a', 'b', 'c'],
+	);
 });

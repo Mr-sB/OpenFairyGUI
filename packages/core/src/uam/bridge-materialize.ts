@@ -269,8 +269,8 @@ export function materializeUamComponentInstanceProperties(
 		.setInstanceExtType('')
 		.setInstanceTitle('')
 		.setInstanceSelectedTitle('')
-		.setInstanceIcon('')
-		.setInstanceSelectedIcon('')
+		.setInstanceIcon(null)
+		.setInstanceSelectedIcon(null)
 		.setInstanceTitleColor('')
 		.setInstanceTitleFontSize(0)
 		.setInstanceController('')
@@ -295,8 +295,8 @@ export function materializeUamComponentInstanceProperties(
 			component
 				.setInstanceTitle(properties.title)
 				.setInstanceSelectedTitle(properties.selectedTitle)
-				.setInstanceIcon(properties.icon)
-				.setInstanceSelectedIcon(properties.selectedIcon)
+				.setInstanceIcon(properties.icon || null)
+				.setInstanceSelectedIcon(properties.selectedIcon || null)
 				.setInstanceTitleColor(properties.titleColor)
 				.setInstanceTitleFontSize(properties.titleFontSize)
 				.setInstanceController(properties.controller)
@@ -308,7 +308,7 @@ export function materializeUamComponentInstanceProperties(
 		case 'Label':
 			component
 				.setInstanceTitle(properties.title)
-				.setInstanceIcon(properties.icon)
+				.setInstanceIcon(properties.icon || null)
 				.setInstanceTitleColor(properties.titleColor)
 				.setInstanceTitleFontSize(properties.titleFontSize)
 				.setInstanceLabelInputSettings(properties.inputSettings ?? null)
@@ -318,7 +318,7 @@ export function materializeUamComponentInstanceProperties(
 		case 'ComboBox':
 			component
 				.setInstanceTitle(properties.title)
-				.setInstanceIcon(properties.icon)
+				.setInstanceIcon(properties.icon || null)
 				.setInstanceTitleColor(properties.titleColor)
 				.setInstancePopupDirection(properties.popupDirection)
 				.setInstanceSound(properties.sound)

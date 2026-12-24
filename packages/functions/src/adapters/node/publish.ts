@@ -1,4 +1,4 @@
-import { type Document, validateSafeSvgSource } from '@openfairygui/core';
+import { type Document, ProjectType, validateSafeSvgSource } from '@openfairygui/core';
 import {
 	type PublishCodeGenerationOverrides,
 	type PublishCodeGenerationResult,
@@ -12,7 +12,7 @@ import type {
 	PublishFileSystem,
 } from '../../publish/contracts.js';
 import { type PublishOptions, publish } from '../../publish.js';
-import { MAX_IMAGE_PIXELS } from './image-limits.js';
+import { MAX_IMAGE_PIXELS, assertImageDimensions } from './image-limits.js';
 import { loadPlugins } from './plugins.js';
 
 const importNative = new Function('id', 'return import(id)') as <T>(id: string) => Promise<T>;
@@ -182,6 +182,7 @@ function wrapEncoderWithSourceBytes(
 }
 
 async function loadSharpBackend(
+	ignoreIcc: boolean,
 	resolveSourceBytes?: PublishSourceBytesResolver,
 ): Promise<AtlasRasterBackend | undefined> {
 	try {
@@ -189,14 +190,21 @@ async function loadSharpBackend(
 			importNative<typeof import('sharp')>('sharp'),
 			importNative<typeof import('node:fs')>('node:fs'),
 		]);
-		type RawSharp = (input: AtlasRasterInput, options?: { limitInputPixels?: number }) => AtlasRasterPipeline;
+		type RawSharp = (
+			input: AtlasRasterInput,
+			options?: {
+				limitInputPixels?: number;
+				ignoreIcc?: boolean;
+				raw?: { width: number; height: number; channels: 4 };
+			},
+		) => AtlasRasterPipeline;
 		const sharpModule = loaded as unknown as { default?: RawSharp };
 		const rawSharp = sharpModule.default ?? (loaded as unknown as RawSharp);
 		if (typeof rawSharp !== 'function') return undefined;
-		return (input: AtlasRasterInput): AtlasRasterPipeline => {
+		const encoder: AtlasRasterBackend = (input: AtlasRasterInput): AtlasRasterPipeline => {
 			if (input instanceof Uint8Array) {
 				const safeInput = isPotentialSvgBytes(input) ? sanitizeSvgForNodeRaster(input) : input;
-				return rawSharp(safeInput, { limitInputPixels: MAX_IMAGE_PIXELS });
+				return rawSharp(safeInput, { limitInputPixels: MAX_IMAGE_PIXELS, ignoreIcc });
 			}
 			if (typeof input === 'string') {
 				const resolved = resolveSourceBytes?.(input);
@@ -208,19 +216,45 @@ async function loadSharpBackend(
 						/\.svg$/i.test(input) || isPotentialSvgBytes(resolved)
 							? sanitizeSvgForNodeRaster(resolved)
 							: resolved;
-					return rawSharp(safeInput, { limitInputPixels: MAX_IMAGE_PIXELS });
+					return rawSharp(safeInput, { limitInputPixels: MAX_IMAGE_PIXELS, ignoreIcc });
 				}
 				if (/\.svg$/i.test(input)) {
 					const bytes = fsSync.readFileSync(input);
 					const safeBytes = sanitizeSvgForNodeRaster(
 						new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
 					);
-					return rawSharp(safeBytes, { limitInputPixels: MAX_IMAGE_PIXELS });
+					return rawSharp(safeBytes, { limitInputPixels: MAX_IMAGE_PIXELS, ignoreIcc });
 				}
-				return rawSharp(input, { limitInputPixels: MAX_IMAGE_PIXELS });
+				return rawSharp(input, { limitInputPixels: MAX_IMAGE_PIXELS, ignoreIcc });
 			}
 			return rawSharp(input);
 		};
+		// Sharp composite premultiplies the RGB channels. The atlas already contains
+		// non-overlapping rectangles, so copy rows exactly, including invisible RGB.
+		encoder.copyAtlas = async (width, height, layers) => {
+			assertImageDimensions(width, height);
+			const canvas = Buffer.alloc(width * height * 4);
+			for (const { input, left, top } of layers) {
+				const { data, info } = await encoder(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+				if (
+					info.channels !== 4 ||
+					!Number.isInteger(left) ||
+					!Number.isInteger(top) ||
+					left < 0 ||
+					top < 0 ||
+					left + info.width > width ||
+					top + info.height > height
+				) {
+					throw new Error('atlas: invalid RGBA rectangle for lossless copy.');
+				}
+				const stride = info.width * 4;
+				for (let row = 0; row < info.height; row++) {
+					canvas.set(data.subarray(row * stride, (row + 1) * stride), ((top + row) * width + left) * 4);
+				}
+			}
+			return rawSharp(canvas, { raw: { width, height, channels: 4 } }).png({ adaptiveFiltering: true });
+		};
+		return encoder;
 	} catch {
 		return undefined;
 	}
@@ -403,7 +437,7 @@ export async function publishNode(options: PublishNodeOptions): Promise<PublishN
 	]);
 	const [encoder, plugins] = await Promise.all([
 		configuredEncoder === undefined
-			? loadSharpBackend(resolveSourceBytes)
+			? loadSharpBackend(document.getRoot().getProjectType() === ProjectType.Unity, resolveSourceBytes)
 			: Promise.resolve(
 					resolveSourceBytes
 						? wrapEncoderWithSourceBytes(configuredEncoder, resolveSourceBytes)

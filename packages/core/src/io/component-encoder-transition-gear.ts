@@ -33,7 +33,8 @@ export function writeTransitions(
 
 	for (const trans of transitions) {
 		const fps = trans.getFps?.() ?? 24;
-		const secondsPerFrame = fps > 0 ? 1 / fps : 1 / 24;
+		// The editor rounds the frame interval before multiplying by frame counts.
+		const secondsPerFrame = Math.fround(fps > 0 ? 1 / fps : 1 / 24);
 		const transStartPos = buf.pos;
 		buf.writeUint16(0); // placeholder
 
@@ -285,8 +286,9 @@ function _writeTransitionValue(
 			buf.writeBool(playing);
 			buf.writeInt32(frame);
 			if (version >= 6) {
-				buf.writeS(parts[2] || null);
-				buf.writeS(parts[3] || null);
+				// A dash in an Animation action keeps the current name or skin.
+				buf.writeS(parts[2] === '-' ? null : parts[2] || null);
+				buf.writeS(parts[3] === '-' ? null : parts[3] || null);
 			}
 			break;
 		}
@@ -300,7 +302,7 @@ function _writeTransitionValue(
 			break;
 		}
 		case 'Transition': {
-			buf.writeSEx(parts[0] || null, false, false);
+			buf.writeSEx(parts[0] ?? '', false, false);
 			buf.writeInt32(Math.trunc(numberToken(parts[1], 1)));
 			break;
 		}
@@ -338,6 +340,7 @@ export function writeGear(
 	comp: Component,
 	version: number,
 	context?: ResourceReferenceEncodingContext,
+	initialValue?: string | null,
 ): void {
 	// Controller index
 	const ctrl = gear.getController?.();
@@ -348,6 +351,9 @@ export function writeGear(
 	// Parse page values from formal gear fields.
 	const pagesStr = strVal(gear.getPages?.()) ?? '';
 	const stringValues = gearType === 6 || gearType === 7;
+	// Project publishing supplies the ID map even when no remapping is needed.
+	// Plain binary round trips preserve explicit empty strings.
+	const publishing = context?.effectiveResourceIds !== undefined;
 	const defaultValue = gear.getDefaultValue?.();
 	const defaultStr = strVal(defaultValue) ?? '';
 
@@ -377,10 +383,14 @@ export function writeGear(
 			}
 
 			buf.writeS(pages[i] ?? null);
-			writeGearStatus(buf, gearType, value, version, context);
+			if (publishing && stringValues && value === '') buf.writeS(null);
+			else writeGearStatus(buf, gearType, value, version, context);
 		}
 		// Default value
-		const hasDefault = stringValues ? defaultValue !== null && defaultValue !== undefined : defaultStr !== '';
+		// An empty Text/Icon default inherits the initial value. Explicit page values are independent.
+		const hasDefault = stringValues
+			? defaultValue != null && !((publishing || initialValue) && defaultStr === '')
+			: defaultStr !== '';
 		buf.writeBool(hasDefault);
 		if (hasDefault) {
 			writeGearStatus(buf, gearType, defaultStr, version, context);
@@ -443,7 +453,8 @@ export function writeGear(
 			buf.writeS(pages[i] ?? null);
 			writeGearAnimationExtStatus(buf, value);
 		}
-		const hasDefaultExt = _hasGearAnimationExtStatus(defaultStr);
+		const hasDefaultExt =
+			_hasGearAnimationExtStatus(defaultStr) || (publishing && defaultStr.split(',').length >= 4);
 		buf.writeBool(hasDefaultExt);
 		if (hasDefaultExt) {
 			writeGearAnimationExtStatus(buf, defaultStr);
@@ -488,9 +499,13 @@ function writeGearStatus(
 			buf.writeBool(parts[1] !== 's'); // 'p'=playing, 's'=stopped
 			buf.writeInt32(parseInt(parts[0], 10) || 0);
 			break;
-		case 6: // GearText
-			buf.writeS(context ? remapLocalUiRefsInText(context, valueStr) : valueStr);
+		case 6: {
+			// GearText
+			const text = context ? remapLocalUiRefsInText(context, valueStr) : valueStr;
+			// Localized page strings need a distinct slot for each override.
+			buf.writeSEx(text, context?.effectiveResourceIds !== undefined, false);
 			break;
+		}
 		case 7: // GearIcon
 			buf.writeS(context ? remapLocalUiUrl(context, valueStr) : valueStr);
 			break;

@@ -623,3 +623,21 @@ After component decoding, the result should directly provide:
 Label child block 6 input settings begin with a presence flag; when present the fields are prompt, restrict, maxLength (int32), keyboardType (int32), and password (bool). Button relatedController is a parent controller index and relatedPageId is a page ID; selected stores selection independently. The titleColor presence flag distinguishes no override from explicit black.
 
 The Label input-settings presence flag is independent of prompt content. Null prompt/restrict strings mean no override; empty strings explicitly clear the value. maxLength, keyboardType and password retain their encoded values.
+
+## Instance icons and relation targets
+
+Button, Label and ComboBox instances use a null icon reference for inheritance and an empty string for explicit clearing. A loader with an initial URL inherits it when the GearIcon default is empty. Explicit empty per-page overrides still apply. Display strings retain leading and trailing whitespace.
+
+Ordinary editor groups have no runtime index. Publishing omits relations targeting them to avoid binding to the parent. Unity skeleton textures and atlas metadata ship as sidecars without redundant image entries pointing to absent sprites.
+
+Explicit instance `size="0,0"` sets the size presence bit. Scrolling lists omit all-zero margin blocks. An empty GearText default inherits the initial title or text. For resolved component definitions, instance overrides include only existing controllers. Transition frame intervals use single precision.
+
+GLoader and GLoader3D use a null reference (65534) for an absent or cleared initial URL.
+
+Project publishing preserves the page ID of empty GearText and GearIcon states, writes 65534 for their value and omits empty defaults. Direct binary round trips retain explicit empty strings. Four-field GearAnimation defaults can clear both animation and skin. Relations to missing named children are omitted. List items omit stale controller overrides when their component definition is available.
+
+Missing GLoader3D animation and skin names and absent button page and sound references use null. Project publishing omits the root pivot block at zero coordinates. Direct binary round trips preserve an explicit root anchor.
+
+Unity publishing includes original rectangles for packed images even without trimming. Animation actions encode a dash in the name or skin field as a null reference. Nested transitions preserve empty names.
+
+Publishing uses distinct string slots for localized GearText values, keeps an offset for empty Label extensions and uses null for missing default list items. The legacy `single_column` layout defaults to fixed item sizing.

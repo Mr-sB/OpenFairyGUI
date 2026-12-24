@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ "${1:-}" = "publish-unity" ]; then
+    shift
+    if [ -n "${OFGUI_LUA:-}" ]; then
+        lua_bin=$OFGUI_LUA
+    elif command -v lua5.3 >/dev/null 2>&1; then
+        lua_bin=lua5.3
+    elif [ -x /usr/local/opt/lua@5.3/bin/lua ]; then
+        lua_bin=/usr/local/opt/lua@5.3/bin/lua
+    elif [ -x /opt/homebrew/opt/lua@5.3/bin/lua ]; then
+        lua_bin=/opt/homebrew/opt/lua@5.3/bin/lua
+    else
+        lua_bin=lua
+    fi
+    exec node "$root/scripts/publish-unity.mjs" --lua "$lua_bin" "$@"
+fi
+exec node "$root/packages/cli/bin/cli.cjs" "$@"

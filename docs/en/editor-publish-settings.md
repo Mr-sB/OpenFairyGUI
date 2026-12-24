@@ -454,3 +454,9 @@ Layout, render order, scroll area, static items, and tree-behavior attributes fo
 Project I/O preserves resource order in package descriptors. Component instance `<Button>` controller, page, checked, sound and volume, and `<Label>` prompt survive read/write. An omitted titleColor leaves the target unchanged; explicit black remains an override.
 
 Label instances can write the verified prompt attribute, including an explicit empty string. Binary input settings with restrict, non-default maxLength/keyboardType/password, or a null prompt have no verified project XML representation; project writing rejects them with project_io_error before modifying files rather than discarding them.
+
+## Unity atlas behavior
+
+Shared Unity pages use `maxSize`. Standalone images use their own dimensions before canvas rounding. Standalone NPOT images and nine-slice images retain transparent borders. Automatic and explicit set 0 share `atlas0`, then `atlas0_1`, `atlas0_2` and subsequent pages. Standalone animation frames use one pixel of spacing.
+
+The Node publisher copies RGBA rectangles to avoid rounding translucent colors and re-encoding intermediate JPEGs. The decoded pixel limit still applies. PNG compression may differ from the editor.

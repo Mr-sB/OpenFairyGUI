@@ -620,3 +620,21 @@ Component 解码完成后，应能直接得到：
 Label 的 child block 6 输入设置先写存在标记；存在时依次为 prompt、restrict、maxLength（int32）、keyboardType（int32）、password（bool）。Button 的 relatedController 为父组件 controller 索引，relatedPageId 为页面 ID；selected 独立保存选中状态。titleColor 的存在标记区分不覆盖和显式黑色。
 
 Label 输入设置块的存在标记独立于 prompt 内容。prompt/restrict 的 null 表示不覆盖，空字符串表示显式清空；maxLength、keyboardType 与 password 按字段原值保留，不能以默认值替换。
+
+## 实例图标与关系目标
+
+Button、Label、ComboBox 实例的图标字段用空引用表示继承，用空字符串表示显式清除。加载器有初始 URL 且 GearIcon 默认值为空字符串时，默认状态沿用加载器 URL。页面上显式指定的空字符串仍然生效。显示文本保留首尾空白。
+
+普通分组没有运行时索引。发布时忽略指向此类分组的关系，防止目标变成父节点。Unity 的骨骼依赖贴图和图集描述随骨骼文件输出，避免在包中重复登记没有独立精灵的依赖图片。
+
+实例的 `size="0,0"` 带有尺寸存在标记，区别于省略尺寸。滚动列表全零边距省略边距块。GearText 空默认值沿用原始标题或文本。对项目中可解析的组件定义，实例覆盖只写出仍存在的控制器。动效的帧间隔以单精度计算。
+
+GLoader 与 GLoader3D 没有初始 URL 或开启清除选项时，URL 使用空引用（65534）。
+
+工程发布时，GearText 和 GearIcon 保留空状态的页 ID，状态值写为 65534，空默认值不写入。直接读写二进制仍保留显式空字符串。GearAnimation 的四段默认值允许同时清空动画和皮肤。没有对应子节点的具名关系目标会被忽略。能解析列表项定义时，过滤已经失效的控制器覆盖。
+
+GLoader3D 缺省动画名、皮肤名和按钮缺省关联页、声音使用空引用。工程发布时，根组件的零坐标枢轴省略锚点字段。直接二进制读写保留根组件的显式锚点。
+
+Unity 工程发布时，常规合图的图片即使没有裁边，也会写出原始矩形。Animation 动作的动画名或皮肤名为 `-` 时写空引用，嵌套动效的空名称保留为空字符串。
+
+发布时，GearText 的本地化文本使用独立字符串槽，Label 的空扩展块保留位置，未设置的默认列表项写空引用。旧版列表布局 `single_column` 未指定自动尺寸时关闭该选项。

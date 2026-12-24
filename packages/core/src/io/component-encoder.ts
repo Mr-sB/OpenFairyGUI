@@ -42,7 +42,7 @@ export function encodeComponent(
 
 	// --- Block 0: Component header ---
 	const block0Offset = buf.pos - indexTablePos;
-	writeComponentHeader(buf, comp);
+	writeComponentHeader(buf, comp, effectiveResourceIds !== undefined);
 
 	// --- Block 1: Controllers ---
 	const block1Offset = buf.pos - indexTablePos;
@@ -67,7 +67,11 @@ export function encodeComponent(
 	// --- Block 6: Extension definition (Button/Label/ComboBox/etc.) ---
 	const block6Start = buf.pos;
 	writeExtensionDef(buf, comp, context, version);
-	const block6Offset = buf.pos > block6Start ? block6Start - indexTablePos : 0;
+	// Published labels have a zero-length extension at the current offset.
+	const block6Offset =
+		buf.pos > block6Start || (effectiveResourceIds && comp.getExtensionType() === 'Label')
+			? block6Start - indexTablePos
+			: 0;
 
 	// Block 7: ScrollPane (when component has overflow=scroll)
 	let block7Offset = 0;

@@ -1,4 +1,12 @@
-import type { Document, FontResource, ILogger, ImageResource, MovieClipResource, Package } from '@openfairygui/core';
+import {
+	ProjectType,
+	type Document,
+	type FontResource,
+	type ILogger,
+	type ImageResource,
+	type MovieClipResource,
+	type Package,
+} from '@openfairygui/core';
 import type { AtlasOptions } from '../atlas.js';
 import type { AtlasRasterBackend, AtlasRasterInput, AtlasRasterResolvedBuffer } from '../publish/contracts.js';
 import {
@@ -99,6 +107,7 @@ async function _trimImage(
 				width: trimmedWidth,
 				height: trimmedHeight,
 			})
+			.png()
 			.toBuffer();
 
 		return {
@@ -213,6 +222,8 @@ export async function collectImage(
 				resource.setHeight(origH);
 			}
 			sourceHasAlpha = metadata.hasAlpha === true || metadata.channels === 4;
+			// The Unity editor trims RGBA, but preserves the canvas for grayscale + alpha.
+			if (options.projectType === ProjectType.Unity && metadata.channels === 2) doTrim = false;
 			if (/\.svg$/i.test(resolveImageFileName(resource)) && declaredWidth > 0 && declaredHeight > 0) {
 				rasterizedBuffer = await encoder(filePath)
 					.resize({ width: declaredWidth, height: declaredHeight, fit: 'fill' })

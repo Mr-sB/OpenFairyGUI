@@ -13,6 +13,7 @@ export type EncoderChildLike = ChildNode & {
 	getPackageId?(): string;
 	getX?(): number;
 	getY?(): number;
+	getExplicitZeroSize?(): boolean;
 	getWidth?(): number;
 	getHeight?(): number;
 	getMinWidth?(): number;
@@ -146,6 +147,7 @@ export type EncoderChildLike = ChildNode & {
 	getInstanceLabelInputSettings?(): LabelInputSettings | null;
 	getInstanceTitle?(): string;
 	getInstanceSelectedTitle?(): string;
+	hasInstanceIcon?(selected?: boolean): boolean;
 	getInstanceIcon?(): string;
 	getInstanceSelectedIcon?(): string;
 	getInstanceTitleColor?(): string;
@@ -173,6 +175,15 @@ export function getRuntimeChildren(comp: Component): EncoderChildLike[] {
 		const typedChild = child as EncoderChildLike;
 		return typedChild.propertyType !== 'GGroup' || typedChild.getAdvanced?.() === true;
 	}) as EncoderChildLike[];
+}
+
+export function getEditorGroupIds(comp: Component): Set<string> {
+	const ids = new Set<string>();
+	for (const child of comp.listChildren() as EncoderChildLike[]) {
+		const id = child.getId?.();
+		if (id && child.propertyType === 'GGroup' && !child.getAdvanced?.()) ids.add(id);
+	}
+	return ids;
 }
 
 export function getRuntimeChildIndexMap(comp: Component): Map<string, number> {

@@ -21,6 +21,7 @@ interface MaxRectsPackerCompatSettings {
 	duplicatePadding?: boolean;
 	multiPage?: boolean;
 	preserveInputOrderOnTie?: boolean;
+	editorSort?: boolean;
 }
 
 const DEFAULT_SETTINGS: Required<MaxRectsPackerCompatSettings> = {
@@ -38,6 +39,7 @@ const DEFAULT_SETTINGS: Required<MaxRectsPackerCompatSettings> = {
 	duplicatePadding: false,
 	multiPage: false,
 	preserveInputOrderOnTie: false,
+	editorSort: false,
 };
 
 let sizeScheme: Array<{ width: number; height: number; area: number; aspectRatio: number; len: number }> | null = null;
@@ -122,7 +124,8 @@ export class MaxRectsPackerCompat {
 				: this.settings.rotation
 					? compareNodeRect
 					: compareNodeRect2;
-			vectorSortCompat(rects, compare);
+			if (this.settings.editorSort) editorSort(rects, compare);
+			else vectorSortCompat(rects, compare);
 		}
 
 		const padding = this.settings.padding;
@@ -188,7 +191,8 @@ export class MaxRectsPackerCompat {
 			}
 		}
 
-		pages.sort(comparePage);
+		if (this.settings.editorSort) editorSort(pages, comparePage);
+		else pages.sort(comparePage);
 		for (const page of pages) {
 			for (const rect of page.outputRects) {
 				shrinkRectForPadding(rect, padding, paddedXByIndex, paddedYByIndex);
@@ -509,4 +513,48 @@ function shrinkRectForPadding(
 
 function cloneCompatRect(rect: CompatNodeRect): CompatNodeRect {
 	return { ...rect };
+}
+
+// Unity editor list sorting uses median-of-three partitions and insertion sort
+// for small runs. Equal widths change placement, and can even change page count.
+function editorSort<T>(items: T[], compare: (a: T, b: T) => number): void {
+	const swap = (i: number, j: number) => {
+		const value = items[i];
+		items[i] = items[j];
+		items[j] = value;
+	};
+	function sort(lo: number, hi: number, depth: number): void {
+		if (hi <= lo) return;
+		if (hi - lo < 16) {
+			for (let i = lo + 1; i <= hi; i++) {
+				for (let j = i; j > lo && compare(items[j - 1], items[j]) > 0; j--) swap(j - 1, j);
+			}
+			return;
+		}
+		if (!depth) {
+			const sorted = items.slice(lo, hi + 1).sort(compare);
+			for (let i = 0; i < sorted.length; i++) items[lo + i] = sorted[i];
+			return;
+		}
+		const mid = (lo + hi) >>> 1;
+		if (compare(items[lo], items[mid]) > 0) swap(lo, mid);
+		if (compare(items[lo], items[hi]) > 0) swap(lo, hi);
+		if (compare(items[mid], items[hi]) > 0) swap(mid, hi);
+		const pivot = items[mid];
+		swap(mid, hi - 1);
+		let left = lo,
+			right = hi - 1;
+		for (;;) {
+			do left++;
+			while (compare(items[left], pivot) < 0);
+			do right--;
+			while (compare(pivot, items[right]) < 0);
+			if (left >= right) break;
+			swap(left, right);
+		}
+		swap(left, hi - 1);
+		sort(lo, left - 1, depth - 1);
+		sort(left + 1, hi, depth - 1);
+	}
+	sort(0, items.length - 1, 2 * Math.ceil(Math.log2(items.length + 1)));
 }

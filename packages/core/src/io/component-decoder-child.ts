@@ -82,7 +82,10 @@ function decodeChildBlock0(doc: Document, childBuf: ByteBuffer): ComponentDispla
 
 	if (childBuf.readBool() && remainingBytes(childBuf) >= 8) {
 		if ('setSize' in child && typeof child.setSize === 'function') {
-			(child as { setSize(w: number, h: number): void }).setSize(childBuf.getInt32(), childBuf.getInt32());
+			const w = childBuf.getInt32(),
+				h = childBuf.getInt32();
+			(child as { setSize(w: number, h: number): void }).setSize(w, h);
+			child.setExplicitZeroSize(w === 0 && h === 0);
 		} else {
 			childBuf.skip(8);
 		}
@@ -580,15 +583,19 @@ function decodeChildBlock6(
 			if (!extTypeName) return;
 			const component = child as ReturnType<Document['createGComponent']>;
 			component.setInstanceExtType(extTypeName);
+			const readInstanceIcon = (selected = false): void => {
+				const value = childBuf.readS();
+				if (value == null) return;
+				if (selected) component.setInstanceSelectedIcon(value);
+				else component.setInstanceIcon(value);
+			};
 
 			switch (extTypeName) {
 				case 'Button':
 					if (remainingBytes(childBuf) < 12) return;
-					component
-						.setInstanceTitle(childBuf.readS() ?? '')
-						.setInstanceSelectedTitle(childBuf.readS() ?? '')
-						.setInstanceIcon(childBuf.readS() ?? '')
-						.setInstanceSelectedIcon(childBuf.readS() ?? '');
+					component.setInstanceTitle(childBuf.readS() ?? '').setInstanceSelectedTitle(childBuf.readS() ?? '');
+					readInstanceIcon();
+					readInstanceIcon(true);
 					if (childBuf.readBool()) {
 						component.setInstanceTitleColor(readColorValue(childBuf, true));
 					}
@@ -612,7 +619,8 @@ function decodeChildBlock6(
 					break;
 				case 'Label':
 					if (remainingBytes(childBuf) < 9) return;
-					component.setInstanceTitle(childBuf.readS() ?? '').setInstanceIcon(childBuf.readS() ?? '');
+					component.setInstanceTitle(childBuf.readS() ?? '');
+					readInstanceIcon();
 					if (childBuf.readBool()) {
 						component.setInstanceTitleColor(readColorValue(childBuf, true));
 					}
@@ -646,10 +654,8 @@ function decodeChildBlock6(
 						});
 						childBuf.pos = nextPos;
 					}
-					component
-						.setInstanceComboItems(items)
-						.setInstanceTitle(childBuf.readS() ?? '')
-						.setInstanceIcon(childBuf.readS() ?? '');
+					component.setInstanceComboItems(items).setInstanceTitle(childBuf.readS() ?? '');
+					readInstanceIcon();
 					if (childBuf.readBool()) {
 						component.setInstanceTitleColor(readColorValue(childBuf, true));
 					}
