@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenFGUI 工具箱"
+  short_description: "按需安装 OpenFGUI，检查工程、增量发布资源并运行可信 Lua 插件"
+  default_prompt: "使用 $ofgui 查看当前 FairyGUI 工程并预览增量发布影响。"

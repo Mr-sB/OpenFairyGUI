@@ -1,0 +1,22 @@
+{
+  "repository": "Mr-sB/OpenFairyGUI",
+  "tag": "fgui-0.14.0-fw.2",
+  "version": "0.14.0-fw.2",
+  "platforms": {
+    "darwin-arm64": {
+      "file": "ofgui-cli-0.14.0-fw.2-darwin-arm64.tgz",
+      "sha256": "24f6ff42f55f7699213a7f991e69e27b40bd5f2267812311b743a1c0ff794855",
+      "manifest": "eb8bdf5626a61daaf394fba844c985a4557a532535bac0795c7ad7b53d3480f0"
+    },
+    "linux-x64": {
+      "file": "ofgui-cli-0.14.0-fw.2-linux-x64.tgz",
+      "sha256": "1bd4af777523f360250975ea15d1db007d3abee36a66c91d039db345eeec5ac9",
+      "manifest": "7a2cf93c641b1ef43b0ba87f4bbf1c921b4b641bbcc2d32858ba2c619da3d8eb"
+    },
+    "win32-x64": {
+      "file": "ofgui-cli-0.14.0-fw.2-win32-x64.tgz",
+      "sha256": "e39841c408ef7580ec8d3eebde09457f007f5ad989390747edbeacff41973655",
+      "manifest": "235a21e9d9a18b6d3cba4b59a841219459782860cea4eb961710aaa7652798fb"
+    }
+  }
+}

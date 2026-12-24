@@ -1,0 +1,8 @@
+/build/
+/release/
+/tests/
+/dl/
+/cache/
+/zc/
+/source/adapter/meta.json
+/source/adapter/package-lock.json
