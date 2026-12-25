@@ -1,0 +1,65 @@
+name: OpenFGUI portable CLI
+
+on:
+  push:
+    branches: [fix/unity-publish-parity, main]
+    paths:
+      - .github/workflows/ofgui.yml
+      - toolbox/ofgui/**
+      - toolbox/source/*smoke.cjs
+      - toolbox/source/compare-platforms.cjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: windows-2025
+            platform: win32-x64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Bootstrap from scratch and test the pinned CLI
+        env:
+          OFGUI_EXPECTED_PLATFORM: ${{ matrix.platform }}
+        run: node toolbox/source/smoke.cjs --matrix
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ofgui-${{ matrix.platform }}
+          path: reports/${{ matrix.platform }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Compare packages and atlas pixels
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: ofgui-*
+          path: reports
+          merge-multiple: true
+      - name: Verify all three reports
+        run: node toolbox/source/compare-platforms.cjs

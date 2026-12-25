@@ -4,7 +4,7 @@ const fs = require("node:fs"),
   p = require("node:path"),
   os = require("node:os"),
   assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { spawnSync, execFileSync } = require("node:child_process");
 const root = fs.mkdtempSync(p.join(os.tmpdir(), "ofgui-test-"));
 const dir = fs.realpathSync(root),
   base = p.join(dir, "UI Project"),
@@ -29,22 +29,52 @@ const project = p.join(base, "Demo.fairy"),
   record = p.join(base, "record.txt");
 const json = (f, obj) => write(f, JSON.stringify(obj));
 const xml = (name) => p.join(base, "assets", name, "View.xml");
+const matrix = process.argv.includes("--matrix");
+const win = process.platform === "win32";
+let node = process.execPath;
 function cli(action, args = [], expected = 0, extra = {}) {
-  const proc = spawnSync(process.execPath, [entry, action, dir, ...args, "--json"], {
+  const launch = matrix && (action === "init" || action === "inspect");
+  const cmd = launch
+    ? win
+      ? ["pwsh", "-NoProfile", "-NonInteractive", "-File", p.join(p.dirname(entry), "bootstrap.ps1")]
+      : ["sh", p.join(p.dirname(entry), "bootstrap.sh")]
+    : [node, entry];
+  const proc = spawnSync(cmd[0], [...cmd.slice(1), action, dir, ...args, "--json"], {
     cwd: dir,
     env: { ...env, ...extra },
     encoding: "utf8",
   });
+  if (proc.error) throw proc.error;
   let result;
   try {
     result = JSON.parse(proc.stdout);
   } catch {
     throw Error(proc.stderr + " " + proc.stdout);
   }
-  assert.equal(proc.status, expected, JSON.stringify(result).slice(-700) + " " + proc.stderr.slice(-230));
+  assert.equal(
+    proc.status,
+    expected,
+    action + " " + JSON.stringify(result).slice(-1200) + " " + proc.stderr.slice(-900),
+  );
   return result;
 }
+// 将失败原因显示在 Actions 的任务摘要中，原始异常仍使进程失败。
+if (process.env.GITHUB_ACTIONS)
+  process.on("uncaughtExceptionMonitor", (err) => {
+    console.error(
+      "::error::" +
+        String(err.stack).slice(0, 1900).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A"),
+    );
+  });
+
 console.log(dir);
+if (matrix) {
+  assert.equal(process.env.OFGUI_EXPECTED_PLATFORM, process.platform + "-" + process.arch);
+  // 让启动脚本走无系统 Node 的真实下载安装分支，再验证第二次启动命中缓存。
+  env.FGUI_NODE = p.join(dir, "absent-node");
+  delete env.OFGUI_NODE_ARCHIVE;
+  delete env.OFGUI_ARCHIVE;
+}
 write(project, '<projectDescription id="0123456789abcdef0123456789abcdef" type="Unity" version="5.0"/>');
 json(p.join(dir, "ofgui.json"), { project: "UI Project/Demo.fairy", publish: { generateCode: false } });
 const settings = p.join(base, "settings", "Publish.json");
@@ -89,11 +119,23 @@ json(p.join(base, "ofgui.json"), { plugins: { enabled: ["Menu"] } });
 assert.deepEqual(find(dir).config.plugins.enabled, ["Menu"]);
 fs.unlinkSync(p.join(base, "ofgui.json"));
 fs.unlinkSync(p.join(base, ".git"));
-const git = (...args) =>
-  require("node:child_process").execFileSync("git", args, { cwd: dir, env, encoding: "utf8" });
+const git = (...args) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8" });
 git("init", "-q");
 git("symbolic-ref", "HEAD", "refs/heads/smoke");
 const init = cli("init");
+const pin = require("../ofgui/version.json");
+assert.equal(init.platform, process.platform + "-" + process.arch);
+assert.equal(init.version, pin.version);
+if (matrix) {
+  assert.equal(init.platform, process.env.OFGUI_EXPECTED_PLATFORM);
+  assert(init.node.includes("node-v24.") && init.node !== process.execPath, init.node);
+  node = init.node;
+  env.OFGUI_ARCHIVE = p.join(dir, "missing-cli.tgz");
+  env.OFGUI_NODE_ARCHIVE = p.join(dir, "missing-node.zip");
+}
+console.log("PASS 初始化", init.version, init.platform, init.node, "networkIsolated", init.networkIsolated);
+if (process.platform === "darwin" && matrix) assert.equal(init.networkIsolated, true, "macOS 应启用断网沙箱");
+if (!init.networkIsolated) assert.match(cli("init", ["--strict"], 1).error, /沙箱/);
 assert.equal(cli("inspect").result.packages.length, 2);
 assert.equal(cli("publish", ["--dry-run"]).changes.added.length, 2);
 assert(!fs.existsSync(out));
@@ -171,15 +213,16 @@ console.log("PASS 首次全量、预览、跨包增量、缺失与损坏、清�
 assert.match(cli("codegen", [], 1).error, /授权/);
 const authorize = () => cli("trust", ["--plugin", "Example", "--approve", cli("trust").plugins[0].digest]);
 const approve = authorize();
+// 仅对上面写入的自有 Lua 夹具测试无隔离时的授权和拒绝路径。
 const flags = init.networkIsolated ? [] : ["--allow-unsandboxed"];
 if (flags.length) assert.match(cli("codegen", [], 1).error, /沙箱/);
 assert.match(cli("codegen", flags, 1, { CI: "true" }).error, /授权/);
 const white = p.join(dir, "allowlist.json");
 json(white, { Example: approve.plugins[0].digest });
 cli("codegen", ["-p", "Login", ...flags], 0, { CI: "true", OFGUI_ALLOWLIST: white });
-assert.equal(fs.readFileSync(record, "utf8"), "Login\n");
+assert.equal(fs.readFileSync(record, "utf8").replaceAll("\r\n", "\n"), "Login\n");
 cli("publish", ["-p", "Common", "--codegen", ...flags]);
-assert.equal(fs.readFileSync(record, "utf8"), "Login\nCommon\n");
+assert.equal(fs.readFileSync(record, "utf8").replaceAll("\r\n", "\n"), "Login\nCommon\n");
 write(plugin, 'function onPublish(h) error("test failure") end');
 assert.match(cli("codegen", flags, 1).error, /已变更/);
 authorize();
@@ -188,6 +231,23 @@ write(xml("Common"), '<component size="77,77"><displayList/></component>');
 assert.match(cli("publish", ["-p", "Common", "--codegen", ...flags], 1).error, /插件执行失败/);
 assert(prior.equals(fs.readFileSync(bin)));
 console.log("PASS 信任、CI 白名单、回调、显式参数优先、哈希变化与回滚");
+const atlas = (mode, dir) =>
+  execFileSync(init.node, [p.join(__dirname, "atlas-smoke.cjs"), init.entry, mode, dir], {
+    env,
+    encoding: "utf8",
+  });
+atlas("prepare", base);
+const check = cli("validate").validation;
+assert.equal(check.scope, "project");
+assert.equal(check.complete, true);
+const result = cli("publish", ["--all", "--no-plugins"]);
+assert.equal(result.validation.errors, 0);
+assert.equal(result.packages.length, 2);
+const files = JSON.parse(atlas("verify", out));
+const repeat = cli("publish", ["--all", "--no-plugins"]);
+for (const field of ["added", "updated", "deleted"]) assert.deepEqual(repeat.changes[field], []);
+assert.equal(repeat.changes.unchanged, 3);
+console.log("PASS 原生 Sharp、图集颜色、重复发布与二进制", files);
 layout("../Shared");
 const shared = p.join(dir, "Shared");
 cli("publish", ["--all"]);
@@ -207,4 +267,14 @@ assert(
 layout("../");
 assert.match(cli("publish", [], 1).error, /危险/);
 console.log("PASS 共享输出、删除包、受保护目录");
-fs.rmSync(dir, { recursive: true, force: true });
+if (matrix) {
+  const report = {
+    platform: init.platform,
+    version: init.version,
+    networkIsolated: init.networkIsolated,
+    files,
+  };
+  fs.mkdirSync("reports", { recursive: true });
+  json(p.join("reports", init.platform + ".json"), report);
+}
+fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
