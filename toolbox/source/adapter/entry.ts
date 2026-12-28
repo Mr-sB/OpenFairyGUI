@@ -22,7 +22,7 @@ async function load(project: string, indexOnly = false) {
   return { base: path.dirname(fairy), root, packages: root.listPackages() };
 }
 function configureProgram(program: Command) {
-  program.version("0.14.0-fw.3").description("OpenFGUI 资源发布与 Lua 回调");
+  program.version("0.14.0-fw.4").description("OpenFGUI 资源发布与 Lua 回调");
   registerPublishCommand(program);
   registerInspectCommand(program);
   program
@@ -72,6 +72,7 @@ function configureProgram(program: Command) {
     .requiredOption("--plugin <name>")
     .requiredOption("--digest <hex>")
     .requiredOption("--packages <csv>")
+    .option("--blocked-by <file>")
     .action(async (input, opts) => {
       const { base, packages } = await load(input);
       const name = field(opts.plugin);
@@ -83,12 +84,17 @@ function configureProgram(program: Command) {
         !lstatSync(path.join(dir, "main.lua")).isFile()
       )
         throw Error("插件路径无效");
-      if (existsSync(path.join(base, "autoGenCache", "pendingImports.json")))
-        throw Error("请先在编辑器处理 pendingImports.json");
       const names = opts.packages.split(",");
       for (const n of names) if (!packages.some((p) => p.getName() === n)) throw Error("包不存在 " + n);
       const payload = manifest(packages);
       if (fingerprint(dir) !== opts.digest) throw Error("插件已变更，拒绝执行 " + name);
+      // 工程决定是否设置阻止标记，在加载各插件前复查打包期间出现的标记。
+      if (opts.blockedBy !== undefined) {
+        const marker = opts.blockedBy;
+        if (/[:\\\0\r\n]/.test(marker) || marker.split("/").some((s: string) => !s.trim() || s === "." || s === ".."))
+          throw Error("Expected a project-relative marker path");
+        if (existsSync(path.join(base, marker))) throw Error("Plugin blocked by " + marker);
+      }
       const lua = path.join(runtime, process.platform === "win32" ? "lua.exe" : "lua");
       const child = spawnSync(
         lua,

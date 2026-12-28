@@ -33,9 +33,12 @@ try {
       } finally { Remove-Item -LiteralPath $tmp -Recurse -Force }
     }
   }
+  # Windows PowerShell 5.1 重定向 stderr 时可能把等待提示当成终止错误。原生命令以退出码为准。
+  $ErrorActionPreference = 'Continue'
   & $node --no-global-search-paths (Join-Path $PSScriptRoot 'ofgui.cjs') @args
-  $code = $LASTEXITCODE
+  if (!$? -and !$LASTEXITCODE) { $code = 1 } else { $code = $LASTEXITCODE }
 } finally {
+  $ErrorActionPreference = 'Stop'
   $env:NODE_OPTIONS = $saveOptions
   $env:NODE_PATH = $savePath
 }

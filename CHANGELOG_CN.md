@@ -4,6 +4,11 @@
 
 ## 未发布
 
+## OpenFGUI 工具箱 0.14.0-fw.4（[发布页](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.4)）
+
+- 默认校验并发布所有包。使用 `-p` 指定范围，移除 `--changed` 与增量快照，内容相同的产物跳过写入。
+- 工程可配置插件阻止标记及受保护目录。增加发布锁、预览复核和 Windows CMD 入口，收紧旧图集与音频的清理范围。
+
 ## v0.14.x
 
 ### v0.14.0（[发布页](https://github.com/OpenFairyGUI/OpenFairyGUI/releases/tag/v0.14.0)）

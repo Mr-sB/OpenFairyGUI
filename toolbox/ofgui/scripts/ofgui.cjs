@@ -7,9 +7,10 @@ const { validate } = require("./validate.cjs");
 const { publish } = require("./publish.cjs");
 const help =
   "ofgui init | inspect | validate | trust | publish | codegen [工程目录或 .fairy]\n" +
-  "  publish [--changed | --all | -p Login,Common] [-o 目录] [--dry-run] [--codegen | --no-plugins]\n" +
+  "  publish [--all | -p Login,Common] [-o 目录] [--dry-run] [--codegen | --no-plugins]\n" +
   "  validate [-p Login,Common]\n" +
   "  codegen [--all | -p Login,Common] [--dry-run]\n" +
+  "  publish / codegen [--lock-timeout 秒数] 默认 300，0 表示不等待\n" +
   "  trust [--plugin 名称 --approve SHA256]\n" +
   "  通用选项 --json --strict --allowlist 绝对路径 --allow-unsandboxed";
 const report = { version: pin.version, platform, success: false };
@@ -28,8 +29,9 @@ function main() {
       help: { ...boolean, short: "h" },
       json: boolean,
       all: boolean,
-      changed: boolean,
       "dry-run": boolean,
+      "editor-hooks": boolean,
+      "lock-timeout": str,
       strict: boolean,
       codegen: boolean,
       "no-codegen": boolean,
@@ -47,20 +49,26 @@ function main() {
   const opts = {
     ...v,
     action,
+    input,
     dryRun: v["dry-run"],
+    editorHooks: v["editor-hooks"],
+    lockTimeout: Number(v["lock-timeout"] ?? 300),
     noPlugins: v["no-plugins"] || v["no-codegen"],
     allowUnsandboxed: v["allow-unsandboxed"],
   };
   if (!["init", "inspect", "validate", "trust", "publish", "codegen"].includes(action) || extra.length)
     throw Error(help);
   if (
-    [v.all, v.changed, v.packages != null].filter(Boolean).length > 1 ||
+    (v.all && v.packages != null) ||
     (opts.noPlugins && (v.codegen || action === "codegen")) ||
     v.output === "" ||
     v.packages === "" ||
-    ((v.output || v.changed || opts.noPlugins || opts.codegen) && action !== "publish") ||
+    (opts.editorHooks && (action !== "publish" || opts.dryRun || !v["no-plugins"] || !v.packages ||
+      !/^[a-f0-9]{32}$/i.test(process.env.OFGUI_EDITOR_JOB || ""))) ||
+    ((v.output || opts.noPlugins || opts.codegen) && action !== "publish") ||
     (v.packages && !["publish", "codegen", "validate"].includes(action)) ||
-    ((opts.dryRun || v.all) && !["publish", "codegen"].includes(action)) ||
+    ((opts.dryRun || v.all || v["lock-timeout"] != null) && !["publish", "codegen"].includes(action)) ||
+    !/^\d+$/.test(v["lock-timeout"] ?? "300") || !Number.isSafeInteger(opts.lockTimeout * 1000) ||
     ((v.approve || v.plugin) && (action !== "trust" || !v.approve || !v.plugin))
   )
     throw Error("参数冲突或命令不支持该选项\n" + help);
@@ -105,6 +113,7 @@ try {
   report.success = !process.exitCode;
 } catch (e) {
   report.error = e.message;
+  if (e.errorCode) report.errorCode = e.errorCode;
   process.exitCode = 1;
 }
 if (json) console.log(JSON.stringify(report));
@@ -130,7 +139,7 @@ else {
     console.log(JSON.stringify(report.plugins || report.result, null, 2));
   if (report.entry) console.log("CLI", report.entry, "Node", report.node);
   if (report.packages) console.log(report.dryRun ? "预览" : "目标包", report.packages.join(", ") || "无");
-  if (report.success && report.reasons && !report.dryRun) console.log("已处理包数", report.packages.length);
+  if (report.success && report.packages && !report.dryRun) console.log("已处理包数", report.packages.length);
   if (report.changes) {
     const c = report.changes;
     console.log(
@@ -147,7 +156,6 @@ else {
     );
     if (report.dryRun) console.log(JSON.stringify(c, null, 2));
   }
-  if (report.removed?.length) console.log("源包已移除，保留旧产物", report.removed.join(", "));
   if (report.timings) console.log("用时（毫秒）", report.timings);
   if (report.error) console.error(report.error);
   else console.log(report.command, report.success ? "完成" : "未通过", pin.version);

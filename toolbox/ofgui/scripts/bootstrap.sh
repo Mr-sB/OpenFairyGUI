@@ -6,7 +6,7 @@ here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 case "$(uname -s)/$(uname -m)" in
  Darwin/arm64) arch=darwin-arm64; hash=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14 ;;
  Linux/x86_64) arch=linux-x64; hash=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
- *) echo '仅支持 Apple Silicon 和 Linux glibc x64，Windows 请使用 bootstrap.ps1' >&2; exit 1 ;;
+ *) echo '仅支持 Apple Silicon 和 Linux glibc x64，Windows 请使用 bootstrap.cmd' >&2; exit 1 ;;
 esac
 valid() { [ -x "$1" ] && "$1" -e 'process.exit(+!(process.versions.node.startsWith("24.") && process.platform+"-"+process.arch===process.argv[1]))' "$arch"; }
 node=${FGUI_NODE:-$(command -v node || true)}

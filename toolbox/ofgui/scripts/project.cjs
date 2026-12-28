@@ -28,15 +28,24 @@ function checkPath(path) {
     d = p.dirname(d);
   }
 }
+// 同一工程优先使用 settings，兼容已有的根目录配置。两处配置不合并。
+function configAt(dir) {
+  const settings = p.join(dir, "settings", "ofgui.json");
+  return fs.existsSync(settings) ? settings : p.join(dir, "ofgui.json");
+}
+
 function find(input) {
   const given = fs.realpathSync(input || process.cwd());
-  const file = fs.statSync(given).isFile();
-  const dir = file ? p.dirname(given) : given;
+  const isFile = fs.statSync(given).isFile();
+  const file = isFile && p.basename(given) !== "ofgui.json";
+  let dir = isFile ? p.dirname(given) : given;
+  // 从 settings/ofgui.json 进入时，未指定 project 也应从工程目录查找 .fairy。
+  if (!file && p.basename(dir) === "settings" && fs.existsSync(p.join(dir, "ofgui.json"))) dir = p.dirname(dir);
   let at = dir,
     config = {},
     configPath;
   while (true) {
-    const candidate = p.join(at, "ofgui.json");
+    const candidate = configAt(at);
     if (fs.existsSync(candidate)) {
       configPath = candidate;
       config = JSON.parse(fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, ""));
@@ -45,7 +54,7 @@ function find(input) {
     if (fs.existsSync(p.join(at, ".git")) || p.dirname(at) === at) break;
     at = p.dirname(at);
   }
-  let project = file ? given : config.project ? p.resolve(at, config.project) : null;
+  let project = file ? given : config.project ? p.resolve(p.dirname(configPath), config.project) : null;
   if (!project) {
     const hits = [];
     function look(d, depth) {
@@ -70,31 +79,44 @@ function find(input) {
   project = fs.realpathSync(project);
   if (!project.endsWith(".fairy") || !fs.statSync(project).isFile()) throw Error("需要 .fairy 文件");
   const base = p.dirname(project);
-  const local = p.join(base, "ofgui.json");
+  const local = configAt(base);
   if (configPath !== local && fs.existsSync(local)) return find(project);
   // UI 工程可以是独立 Git 仓库。仅允许上一级明确指向此工程的配置跨过边界。
   if (!configPath && fs.existsSync(p.join(base, ".git"))) {
-    const parent = p.dirname(base),
-      candidate = p.join(parent, "ofgui.json");
+    const candidate = configAt(p.dirname(base));
     if (fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile()) {
       const outer = JSON.parse(fs.readFileSync(candidate, "utf8").replace(/^\uFEFF/, ""));
-      if (typeof outer.project === "string" && p.resolve(parent, outer.project) === project) {
-        at = parent;
+      if (typeof outer.project === "string" && p.resolve(p.dirname(candidate), outer.project) === project) {
         configPath = candidate;
         config = outer;
       }
     }
   }
-  if (config.project && file && fs.realpathSync(p.resolve(at, config.project)) !== project)
+  if (config.project && file && fs.realpathSync(p.resolve(p.dirname(configPath), config.project)) !== project)
     throw Error("指定工程与 ofgui.json 不一致");
   if (config.publish?.generateCode !== undefined && typeof config.publish.generateCode !== "boolean")
     throw Error("generateCode 需要布尔值");
+  const blockedBy = config.plugins?.blockedBy;
+  if (blockedBy !== undefined) validateRelativePath(blockedBy, "plugins.blockedBy");
+  const protectedDirs = config.publish?.protectedDirectories;
+  if (protectedDirs !== undefined) {
+    if (!Array.isArray(protectedDirs)) throw Error("publish.protectedDirectories requires an array");
+    for (const dir of protectedDirs) validateRelativePath(dir, "publish.protectedDirectories");
+  }
   return { project, base, config, configPath };
+}
+// 工程扩展只能引用 .fairy 目录内的相对路径，不能放宽内置的目录保护。
+function validateRelativePath(value, key) {
+  if (typeof value !== "string" || /[:\\\0\r\n]/.test(value) ||
+      value.split("/").some((part) => !part.trim() || part === "." || part === ".."))
+    throw Error(key + " requires a relative project path");
 }
 function layout(proj, ctx, output) {
   const { base } = proj,
     names = new Set(),
     destinations = new Map();
+  const protectedDirs = ["assets", "plugins", "settings", ...(proj.config?.publish?.protectedDirectories ?? [])]
+    .map((name) => p.join(base, name));
   const list = ctx.packages.map((item) => {
     safeFile(item.name);
     const pub = safeFile(item.publishName);
@@ -126,9 +148,8 @@ function layout(proj, ctx, output) {
       p.dirname(dir) === p.parse(dir).root ||
       within(dir, base) ||
       within(dir, os.homedir()) ||
-      [home, ...["assets", "plugins", "settings", "autoGenCache"].map((n) => p.join(base, n))].some((x) =>
-        within(x, dir),
-      ) ||
+      within(home, dir) ||
+      protectedDirs.some((x) => within(x, dir) || within(dir, x)) ||
       tokens.some((x) => /^(\.git|\.svn|node_modules|\.ssh|\.codex)$/i.test(x)) ||
       [
         "assets",

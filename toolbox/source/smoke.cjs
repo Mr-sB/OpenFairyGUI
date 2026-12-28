@@ -34,12 +34,17 @@ const win = process.platform === "win32";
 let node = process.execPath;
 function cli(action, args = [], expected = 0, extra = {}) {
   const launch = matrix && (action === "init" || action === "inspect");
+  // Windows 首次用 CMD 安装，第二次用兼容入口验证它们共享同一缓存。
+  const useCmd = win && launch && action === "init";
   const cmd = launch
     ? win
       ? ["pwsh", "-NoProfile", "-NonInteractive", "-File", p.join(p.dirname(entry), "bootstrap.ps1")]
       : ["sh", p.join(p.dirname(entry), "bootstrap.sh")]
     : [node, entry];
-  const proc = spawnSync(cmd[0], [...cmd.slice(1), action, dir, ...args, "--json"], {
+  const proc = spawnSync(useCmd ? p.join(process.env.SystemRoot, "System32", "cmd.exe") : cmd[0], useCmd
+    ? ["/d", "/v:off", "/s", "/c", '""' + p.join(p.dirname(entry), "bootstrap.cmd") + '" init . --json"']
+    : [...cmd.slice(1), action, dir, ...args, "--json"], {
+    windowsVerbatimArguments: useCmd,
     cwd: dir,
     env: { ...env, ...extra },
     encoding: "utf8",
@@ -119,9 +124,6 @@ json(p.join(base, "ofgui.json"), { plugins: { enabled: ["Menu"] } });
 assert.deepEqual(find(dir).config.plugins.enabled, ["Menu"]);
 fs.unlinkSync(p.join(base, "ofgui.json"));
 fs.unlinkSync(p.join(base, ".git"));
-const git = (...args) => execFileSync("git", args, { cwd: dir, env, encoding: "utf8" });
-git("init", "-q");
-git("symbolic-ref", "HEAD", "refs/heads/smoke");
 const init = cli("init");
 const pin = require("../ofgui/version.json");
 assert.equal(init.platform, process.platform + "-" + process.arch);
@@ -140,6 +142,8 @@ assert.equal(cli("inspect").result.packages.length, 2);
 assert.equal(cli("publish", ["--dry-run"]).changes.added.length, 2);
 assert(!fs.existsSync(out));
 const kept = [
+  "Common_atlasManual.PNG",
+  "Common_atlasFx_2.png",
   "Spine.asset",
   "2_Material.mat",
   "Crit.png",
@@ -150,7 +154,7 @@ const kept = [
   "nested/Common_atlas9.png",
   "Common_atlas7.png.meta",
 ];
-const stale = ["Common_atlasManual.PNG", "Common_atlas20.jpg", "Common_snd.MP3", "Common_x.ogg", "Common_8.wav"];
+const stale = ["Common_atlas_abc123.PNG", "Common_atlas20.jpg", "Common_snd.MP3", "Common_x.ogg", "Common_8.wav"];
 const target = (n) => p.join(out, "Common", n);
 for (const name of [...kept, ...stale]) {
   write(target(name), "before");
@@ -184,16 +188,13 @@ assert(
 write(xml("Login"), oldLogin);
 console.log("PASS 混合目录、同名规则、孤立元数据、插件筛选、嵌套配置与分包诊断");
 assert.equal(first.packages.length, 2);
-assert.equal(first.git.branch, "refs/heads/smoke");
-assert(first.git.changes.some((x) => x.includes("Common")));
-git("symbolic-ref", "HEAD", "refs/heads/second");
-assert.equal(cli("publish", ["--dry-run"]).packages.length, 2);
-git("symbolic-ref", "HEAD", "refs/heads/smoke");
 assert(!fs.existsSync(record));
-const skipped = cli("publish");
-assert(skipped.skipped && skipped.validation.status === "skipped" && skipped.timings.validateMs === 0);
+const repeatFull = cli("publish");
+assert.equal(repeatFull.validation.complete, true);
+assert.equal(repeatFull.changes.unchanged, 2);
+assert.deepEqual(repeatFull.packages.sort(), ["Common", "Login"]);
 write(xml("Common"), '<component size="12,12"><displayList/></component>');
-assert.deepEqual(cli("publish", ["--changed"]).packages.sort(), ["Common", "Login"]);
+assert.deepEqual(cli("publish").packages.sort(), ["Common", "Login"]);
 const common = fs.readdirSync(p.join(out, "Common")).find((f) => f.endsWith(".bytes"));
 const bin = p.join(out, "Common", common);
 const meta = bin + ".meta",
@@ -203,13 +204,13 @@ write(other, "old");
 write(other + ".meta", "guid: stale");
 write(p.join(out, "Common.meta"), "guid: folder");
 write(bin, "corrupt");
-assert.deepEqual(cli("publish").packages, ["Common"]);
+assert.deepEqual(cli("publish", ["-p", "Common"]).packages, ["Common"]);
 assert(fs.existsSync(other) && fs.existsSync(other + ".meta"));
 assert.equal(fs.readFileSync(meta, "utf8"), "guid: orig");
 assert.equal(fs.readFileSync(p.join(out, "Common.meta"), "utf8"), "guid: folder");
 fs.unlinkSync(bin);
-assert.deepEqual(cli("publish").packages, ["Common"]);
-console.log("PASS 首次全量、预览、跨包增量、缺失与损坏、清理与 GUID");
+assert.deepEqual(cli("publish", ["-p", "Common"]).packages, ["Common"]);
+console.log("PASS 首次全量、预览、重复校验与按包重发、缺失与损坏、清理与 GUID");
 assert.match(cli("codegen", [], 1).error, /授权/);
 const authorize = () => cli("trust", ["--plugin", "Example", "--approve", cli("trust").plugins[0].digest]);
 const approve = authorize();
@@ -217,12 +218,25 @@ const approve = authorize();
 const flags = init.networkIsolated ? [] : ["--allow-unsandboxed"];
 if (flags.length) assert.match(cli("codegen", [], 1).error, /沙箱/);
 assert.match(cli("codegen", flags, 1, { CI: "true" }).error, /授权/);
+// 使用合成工程的标记验证预览、纯资源发布、阻止及恢复，真实插件不参与测试。
+const policy = p.join(base, "settings", "ofgui.json");
+const marker = p.join(base, "cache", "pending.flag");
+json(policy, { plugins: { blockedBy: "cache/pending.flag" }, publish: { protectedDirectories: ["cache"] } });
+write(marker, "wait");
+assert.match(cli("codegen", flags, 1).error, /Plugin blocked by/);
+assert.match(cli("publish", ["--codegen", ...flags], 1).error, /Plugin blocked by/);
+assert.match(cli("publish", ["--dry-run", "-o", p.dirname(marker)], 1).error, /危险/);
+assert(cli("codegen", ["--dry-run"]).success);
+assert(cli("publish", ["--no-plugins"]).success);
+assert(!fs.existsSync(record));
+fs.unlinkSync(marker);
 const white = p.join(dir, "allowlist.json");
 json(white, { Example: approve.plugins[0].digest });
 cli("codegen", ["-p", "Login", ...flags], 0, { CI: "true", OFGUI_ALLOWLIST: white });
 assert.equal(fs.readFileSync(record, "utf8").replaceAll("\r\n", "\n"), "Login\n");
 cli("publish", ["-p", "Common", "--codegen", ...flags]);
 assert.equal(fs.readFileSync(record, "utf8").replaceAll("\r\n", "\n"), "Login\nCommon\n");
+fs.unlinkSync(policy);
 write(plugin, 'function onPublish(h) error("test failure") end');
 assert.match(cli("codegen", flags, 1).error, /已变更/);
 authorize();
@@ -258,7 +272,7 @@ const retained = fs.readdirSync(shared).find((f) => f.startsWith("Login"));
 cli("publish", ["-p", "Common"]);
 assert(fs.existsSync(p.join(shared, "external.txt")) && fs.existsSync(p.join(shared, retained)));
 fs.renameSync(p.join(base, "assets", "Login"), p.join(dir, "retired"));
-assert.deepEqual(cli("publish").removed, ["Login"]);
+assert.deepEqual(cli("publish").packages, ["Common"]);
 assert(
   fs.existsSync(p.join(shared, retained)) &&
     fs.existsSync(p.join(shared, "Login_atlas8.png")) &&

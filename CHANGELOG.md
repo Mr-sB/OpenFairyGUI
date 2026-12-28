@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+## OpenFGUI toolbox 0.14.0-fw.4 ([Release](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.4))
+
+- Validate and publish all packages by default. Use `-p` to select packages. Removed `--changed` and incremental snapshots. Identical outputs are left untouched.
+- Projects can configure a plugin blocking marker and protected directories. Added a publish lock, preview checks and a Windows CMD launcher. Narrowed cleanup of stale atlases and audio.
+
 ## v0.14.x
 
 ### v0.14.0 ([Release](https://github.com/OpenFairyGUI/OpenFairyGUI/releases/tag/v0.14.0))

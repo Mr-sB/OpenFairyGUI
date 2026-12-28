@@ -5,19 +5,25 @@ const { sha, home } = require("./ensure.cjs"),
   { fingerprint } = require("./plugin-id.cjs");
 function plugins(project, config, opts) {
   const parent = p.join(p.dirname(project), "plugins");
-  const enabled = config.plugins?.enabled;
-  if (enabled !== undefined && (!Array.isArray(enabled) || !enabled.every((n) => typeof n === "string")))
-    throw Error("plugins.enabled 应为名称数组");
+  const { enabled = "all", included = [], excluded = [] } = config.plugins ?? {};
+  const names = (value) => Array.isArray(value) && value.every((n) => typeof n === "string");
+  if (enabled !== "all" && enabled !== "none" && !names(enabled))
+    throw Error('plugins.enabled 应为 "all"、"none" 或名称数组');
+  if (!names(included)) throw Error("plugins.included 应为名称数组");
+  if (!names(excluded)) throw Error("plugins.excluded 应为名称数组");
+  // 显式指定的动态入口无需静态匹配。排除项也不参与缺失检查，避免误报已停用的插件。
+  const selected = new Set(Array.isArray(enabled) ? [...enabled, ...included] : included);
+  for (const name of excluded) selected.delete(name);
   if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) throw Error("拒绝链接的插件目录");
   const found = [];
   for (const name of fs.existsSync(parent) ? fs.readdirSync(parent).sort() : []) {
-    if (enabled && !enabled.includes(name)) continue;
+    if (excluded.includes(name) || (enabled !== "all" && !selected.has(name))) continue;
     const dir = p.join(parent, name);
     if (!fs.existsSync(p.join(dir, "main.lua"))) continue;
     if (!fs.lstatSync(dir).isDirectory() || !fs.lstatSync(p.join(dir, "main.lua")).isFile())
       throw Error("Lua 插件入口无效 " + name);
-    if (!enabled) {
-      // 只静态筛选候选，不为探测回调而执行未授权的 Lua。动态入口由 enabled 显式指定。
+    if (!selected.has(name)) {
+      // 只静态筛选候选，不为探测回调而执行未授权的 Lua。
       const lua = fs
         .readFileSync(p.join(dir, "main.lua"), "utf8")
         .replace(
@@ -28,7 +34,7 @@ function plugins(project, config, opts) {
     }
     found.push({ name, digest: fingerprint(dir), dir });
   }
-  if (enabled?.some((n) => !found.some((f) => f.name === n))) throw Error("配置的 Lua 插件不存在或没有 main.lua");
+  if ([...selected].some((n) => !found.some((f) => f.name === n))) throw Error("配置的 Lua 插件不存在或没有 main.lua");
   const ci = !!(
     process.env.JENKINS_URL ||
     process.env.JENKINS_HOME ||
