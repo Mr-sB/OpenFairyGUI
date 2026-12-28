@@ -34,7 +34,7 @@ const win = process.platform === "win32";
 let node = process.execPath;
 function cli(action, args = [], expected = 0, extra = {}) {
   const launch = matrix && (action === "init" || action === "inspect");
-  // Windows 首次用 CMD 安装，第二次用兼容入口验证它们共享同一缓存。
+  // Windows 的 init 和严格模式检查都经过 CMD，inspect 用兼容入口验证缓存复用。
   const useCmd = win && launch && action === "init";
   const cmd = launch
     ? win
@@ -42,7 +42,7 @@ function cli(action, args = [], expected = 0, extra = {}) {
       : ["sh", p.join(p.dirname(entry), "bootstrap.sh")]
     : [node, entry];
   const proc = spawnSync(useCmd ? p.join(process.env.SystemRoot, "System32", "cmd.exe") : cmd[0], useCmd
-    ? ["/d", "/v:off", "/s", "/c", '""' + p.join(p.dirname(entry), "bootstrap.cmd") + '" init . --json"']
+    ? ["/d", "/v:off", "/s", "/c", '""' + p.join(p.dirname(entry), "bootstrap.cmd") + '" ' + [action, ".", ...args, "--json"].join(" ") + '"']
     : [...cmd.slice(1), action, dir, ...args, "--json"], {
     windowsVerbatimArguments: useCmd,
     cwd: dir,
