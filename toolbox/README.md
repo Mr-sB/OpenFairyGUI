@@ -9,9 +9,15 @@ sh .agents/skills/ofgui/scripts/bootstrap.sh publish . --dry-run --json
 
 Windows x64 通过 `scripts/bootstrap.cmd` 启动，不需要调整 PowerShell 策略。旧的 PowerShell 入口仍可用。参数、插件授权、独立工程配置和清理规则见[命令说明](ofgui/references/commands.md)。
 
+## 升级至 fw.5
+
+将工具箱和运行包一起升级。独立 CLI 的校验、解码及图集画布上限为 67,108,864 像素，按宽乘高计算。超过 8,388,608 像素的 JPG 和 PNG 仍检查文件结构，再由 Sharp 串行解码。单张 RGBA 画布最多 256 MiB，合成、编码和缓存还需要额外内存。npm SDK、Web 和恢复工具的限制保持不变。
+
+Unity 独立 JPG 图集按实际 PNG 格式命名。已有旧版同名 .jpg 图集的工程应先预览并核对改名及其 .meta，避免丢失 Unity 引用。公共图集分页尺寸不变。
+
 ## 从 fw.3 升级
 
-完整替换 `ofgui` 目录，避免保留旧版快照脚本。若工程显式设置了 `cliVersion`，同步改为 `0.14.0-fw.4`。首次发布先用 `--dry-run --json` 核对覆盖和删除清单。
+完整替换 `ofgui` 目录，避免保留旧版快照脚本。若工程显式设置了 `cliVersion`，同步改为 `0.14.0-fw.5`。首次发布先用 `--dry-run --json` 核对覆盖和删除清单。
 
 - **发布范围变化**。默认校验并打包全部包，移除 `--changed` 和 Git 增量快照。用 `-p Common,Login` 指定包，内容相同的文件不重写。只清理完整匹配图集、音频命名的旧文件及配对元数据。
 - **工程配置**。优先读取 `settings/ofgui.json`，兼容根目录 `ofgui.json`。原先依赖固定缓存约定的工程应在升级前设置 `plugins.blockedBy` 与 `publish.protectedDirectories`。路径均相对 `.fairy`。没有配置时不假定任何插件的缓存布局。
@@ -37,7 +43,7 @@ bash source/native/build.sh dl/lua-5.3.6/src build/native
 )
 python3 source/pack.py
 node --test ofgui/tests/*.test.cjs
-OFGUI_ARCHIVE="$PWD/release/ofgui-cli-0.14.0-fw.4-darwin-arm64.tgz" node source/smoke.cjs
+OFGUI_ARCHIVE="$PWD/release/ofgui-cli-0.14.0-fw.5-darwin-arm64.tgz" node source/smoke.cjs
 COPYFILE_DISABLE=1 zip -X -r release/ofgui.zip ofgui
 (cd release && shasum -a 256 ofgui.zip *.tgz > SHA256SUMS)
 ```

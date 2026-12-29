@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+## OpenFGUI toolbox 0.14.0-fw.5 ([Release](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.5))
+
+- Allow 67,108,864 pixels per image or canvas. Validate large images sequentially and report dimensions and the pixel limit on overflow.
+- Name standalone Unity JPG atlases according to their PNG encoding. Preview removal of old .jpg files and corresponding .meta files before upgrading.
+
 ## OpenFGUI toolbox 0.14.0-fw.4 ([Release](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.4))
 
 - Validate and publish all packages by default. Use `-p` to select packages. Removed `--changed` and incremental snapshots. Identical outputs are left untouched.

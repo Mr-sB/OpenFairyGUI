@@ -278,6 +278,28 @@ assert(
     fs.existsSync(p.join(shared, "Login_atlas8.png")) &&
     !fs.existsSync(p.join(shared, "Common_atlas9.png")),
 );
+layout("../Build/{publish_file_name}");
+atlas("large", base);
+const large = ["-p", "Large", "--no-plugins"];
+assert.equal(cli("publish", large).validation.errors, 0);
+atlas("check-large", base);
+const map = p.join(out, "Large", "Large_atlas_map01.png");
+write(map + ".meta", "keep");
+const preview = cli("publish", [...large, "--dry-run"]);
+assert.deepEqual(preview.changes.deleted, []);
+assert.equal(preview.changes.unchanged, 2);
+atlas("boundary", base);
+assert.equal(cli("validate", ["-p", "Large"]).validation.status, "valid");
+atlas("oversize", base);
+const failed = cli("publish", large, 1);
+for (const message of [failed.error, failed.validation.diagnostics[0].message]) {
+  assert.match(message, /8193x8192.*67108864/);
+}
+assert.match(failed.error, /map\.jpg/);
+assert.equal(fs.readFileSync(map + ".meta", "utf8"), "keep");
+atlas("corrupt", base);
+assert.equal(cli("validate", ["-p", "Large"], 1).validation.status, "invalid");
+console.log("PASS 独立大图、像素比对、上限诊断及损坏图片");
 layout("../");
 assert.match(cli("publish", [], 1).error, /危险/);
 console.log("PASS 共享输出、删除包、受保护目录");

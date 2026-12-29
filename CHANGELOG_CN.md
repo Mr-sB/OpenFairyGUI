@@ -4,6 +4,11 @@
 
 ## 未发布
 
+## OpenFGUI 工具箱 0.14.0-fw.5（[发布页](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.5)）
+
+- 单图与画布上限提高至 67,108,864 像素。大图逐张解码，超限提示包含尺寸和像素上限。
+- Unity 独立 JPG 图集按实际 PNG 格式命名。升级前请预览旧 .jpg 及其 .meta 的清理范围。
+
 ## OpenFGUI 工具箱 0.14.0-fw.4（[发布页](https://github.com/Mr-sB/OpenFairyGUI/releases/tag/fgui-0.14.0-fw.4)）
 
 - 默认校验并发布所有包。使用 `-p` 指定范围，移除 `--changed` 与增量快照，内容相同的产物跳过写入。

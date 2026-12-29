@@ -19,6 +19,9 @@ const fmt = {
   name: "offline",
   setup(b) {
     require("./scoped.cjs")(b);
+    b.onResolve({ filter: /^toolbox-limits$/ }, () => ({ path: repo + "/packages/functions/src/adapters/node/image-limits.ts" }));
+    b.onResolve({ filter: /^toolbox-image-info$/ }, () => ({ path: repo + "/packages/core/src/utils/image-info.ts" }));
+    b.onResolve({ filter: /^toolbox-images$/ }, () => ({ path: path.resolve("images.ts") }));
     b.onResolve({ filter: /^toolbox-png$/ }, () => ({ path: path.resolve("png.ts") }));
     b.onResolve({ filter: /^toolbox-validation$/ }, () => ({ path: path.resolve("validate.ts") }));
     b.onResolve({ filter: /^sharp$/ }, () => ({ path: "sharp", external: true }));
@@ -60,13 +63,19 @@ const fmt = {
       contents: 'export async function loadPlugins(){throw new Error("Plugin loading is disabled");}',
       loader: "ts",
     }));
-    b.onLoad({ filter: /functions\/src\/adapters\/node\/(publish|validate)\.ts$/ }, ({ path: p }) => ({
-      contents: read(p).replace(
+    b.onLoad({ filter: /functions\/src\/adapters\/node\/(publish|validate)\.ts$/ }, ({ path: p }) => {
+      let contents = read(p).replace(
         /const importNative = new Function[^\n]+/,
         "const importNative = (id:string) => import(id);",
-      ),
-      loader: "ts",
-    }));
+      );
+      // Sharp 新建空画布不会经过源文件的像素检查。
+      if (path.basename(p) === "publish.ts") {
+        const create = "return rawSharp(input);";
+        if (contents.split(create).length !== 2) throw Error("找不到唯一的 Sharp 画布入口");
+        contents = contents.replace(create, "assertImageDimensions(input.create.width, input.create.height); " + create);
+      }
+      return { contents, loader: "ts" };
+    });
     b.onLoad({ filter: /cli\/src\/commands\/publish\.ts$/ }, ({ path: p }) => ({
       contents: read(p)
         .replace(

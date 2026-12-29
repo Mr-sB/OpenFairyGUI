@@ -1,22 +1,22 @@
 {
   "repository": "Mr-sB/OpenFairyGUI",
-  "tag": "fgui-0.14.0-fw.4",
-  "version": "0.14.0-fw.4",
+  "tag": "fgui-0.14.0-fw.5",
+  "version": "0.14.0-fw.5",
   "platforms": {
     "darwin-arm64": {
-      "file": "ofgui-cli-0.14.0-fw.4-darwin-arm64.tgz",
-      "sha256": "8b37aa46da9354ebd791b0439b84ff682d732579a2a6429c06a64731d2d5bb75",
-      "manifest": "f260549fb56e23d87e84985fc495f00798ec5057cbb5cab4b11a9993d1adbaa9"
+      "file": "ofgui-cli-0.14.0-fw.5-darwin-arm64.tgz",
+      "sha256": "a17d69f1fa815a41e3da2e343d4486b8132977647aa228f9e46a2865c3625049",
+      "manifest": "33b886860a1d0088b4c1caf16e27eebd4b06149ba0dd839e31aed1b0018244b0"
     },
     "linux-x64": {
-      "file": "ofgui-cli-0.14.0-fw.4-linux-x64.tgz",
-      "sha256": "89950dffd46e4cf0c2c7539d31c52a3c0ef6cff3a8e26a1102a7dfe8cd100db4",
-      "manifest": "d5b912386a1c2a83a5b20c3f9496ed4bd9b330744a4ca8f570d78a8dd3d1464a"
+      "file": "ofgui-cli-0.14.0-fw.5-linux-x64.tgz",
+      "sha256": "55dd095c05f43bea986631f996f28dbf9a0a084df4b3c2874ffb29e1c3e3dd3b",
+      "manifest": "d5963d371046fb861f4adcec47efbdd361426f377ea6b3705a0d2eb0ee945fc4"
     },
     "win32-x64": {
-      "file": "ofgui-cli-0.14.0-fw.4-win32-x64.tgz",
-      "sha256": "5766671ec10a1cd33ae67872f31e689433e3e2f8f18334951559ee91e60629f8",
-      "manifest": "faf101ef4d2b3391c995caf1a57f007636b032e9e590e99bcb5c4144d98ca94f"
+      "file": "ofgui-cli-0.14.0-fw.5-win32-x64.tgz",
+      "sha256": "4393c674d77440f6ccafc805372b3db1086f87693fafe19f85de27ebd9402a2a",
+      "manifest": "241d97b7bf41f0bb5907e1d96a1cf35be1d2db21b72cea62ed3b201a880ee70b"
     }
   }
 }

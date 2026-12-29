@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { MAX_IMAGE_PIXELS, SMALL_IMAGE_PIXELS } from "toolbox-limits";
 import { readFile, writeFile, stat } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 
@@ -13,7 +15,7 @@ async function inspect(file: string) {
     return;
   const width = bytes.readUInt32BE(16),
     height = bytes.readUInt32BE(20);
-  if (width * height > 16777216 || bytes[24] > 8) return;
+  if (width * height > MAX_IMAGE_PIXELS || bytes[24] > 8) return;
   const metadata: Buffer[] = [];
   for (let i = 8; i + 12 <= bytes.length; ) {
     const end = i + 8 + bytes.readUInt32BE(i);
@@ -31,7 +33,7 @@ async function inspect(file: string) {
 }
 async function rgba(bytes: Buffer) {
   const sharp = (await import("sharp")).default;
-  return sharp(bytes, { limitInputPixels: 16777216, ignoreIcc: true, failOn: "warning" })
+  return sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS, ignoreIcc: true, failOn: "warning" })
     .ensureAlpha()
     .raw()
     .toBuffer();
@@ -48,6 +50,11 @@ export async function comparePng(src: string, dest: string) {
     const a = await inspect(src),
       b = await inspect(dest);
     if (!a || !b || a.width !== b.width || a.height !== b.height || !a.meta.equals(b.meta)) return false;
+    // 两张大图可各占 256 MiB。先算第一张的像素摘要，再解码第二张。
+    if (a.width * a.height > SMALL_IMAGE_PIXELS) {
+      const digest = async (bytes: Buffer) => createHash("sha256").update(await rgba(bytes)).digest();
+      return (await digest(a.bytes)).equals(await digest(b.bytes));
+    }
     return (await rgba(a.bytes)).equals(await rgba(b.bytes));
   } catch {
     return false;

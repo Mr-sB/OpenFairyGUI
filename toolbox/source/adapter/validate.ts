@@ -1,3 +1,4 @@
+import { decodeImages } from "./images";
 import path from "node:path";
 import { NodeIO } from "@openfairygui/core/node";
 import {
@@ -54,31 +55,19 @@ export async function checkProject(fairy: string, csv?: string) {
   const images = selected.packages.flatMap((pkg, i) =>
     pkg.resources.flatMap((r, j) => {
       const key = "packages[" + i + "].resources[" + j + "]";
-      return r.kind === "image" && r.sourceBytes instanceof Uint8Array && !invalid.has(key) ? [{ r, key }] : [];
+      return r.kind === "image" && r.sourceBytes instanceof Uint8Array && !invalid.has(key) ? [{ bytes: r.sourceBytes, key }] : [];
     }),
   );
   const decoded = new Set<string>();
-  if (images.length) {
-    const sharp = (await import("sharp")).default;
-    let next = 0;
-    async function decode() {
-      while (next < images.length) {
-        const { r, key } = images[next++];
-        try {
-          await sharp(r.sourceBytes, { limitInputPixels: 16777216 }).raw().toBuffer();
-          decoded.add(key);
-        } catch (error) {
-          diagnostics.push({
-            severity: "error",
-            code: "corrupt_source",
-            path: key,
-            message: "图片解码失败 " + String(error),
-          });
-        }
-      }
-    }
-    await Promise.all([decode(), decode(), decode()]);
-  }
+  await decodeImages(images, (key, detail) => {
+    if (detail === undefined) decoded.add(key);
+    else diagnostics.push({
+      severity: "error",
+      code: "corrupt_source",
+      path: key,
+      message: "图片解码失败 " + detail,
+    });
+  });
   const result = diagnostics
     .filter((d) => d.code !== "decode_capability_unavailable" || !decoded.has(d.path))
     .map((d) => locate(project, d));

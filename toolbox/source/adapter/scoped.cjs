@@ -11,6 +11,20 @@ function hook(b, filter, edits) {
   });
 }
 module.exports = (b) => {
+  // 只改便携 CLI。发布、独立图和校验共用同一像素预算，RGBA 单个画布至多 256 MiB。
+  hook(b, /functions\/src\/adapters\/node\/image-limits\.ts$/, [
+    ["export const MAX_IMAGE_PIXELS = 16_777_216;",
+      "export const MAX_IMAGE_PIXELS = 8192 ** 2; export const SMALL_IMAGE_PIXELS = 8 * 1024 * 1024;"],
+  ]);
+  hook(b, /functions\/src\/atlas\/inputs\.ts$/, [
+    ["import type { AtlasOptions }", 'import { imageError } from "toolbox-images"; import type { AtlasOptions }'],
+    ["error instanceof Error && error.message.startsWith('publishBrowser:') ? ` ${error.message}` : '';",
+      '" " + await imageError(filePath, error);'],
+  ]);
+  // 只有随后一定经过 Sharp 完整解码的源文件校验可延后大图像素检查。
+  hook(b, /core\/src\/uam\/source-validation\.ts$/, [
+    ["!probeRasterImage(bytes)", "!probeRasterImage(bytes, true)"],
+  ]);
   // 保留上游 CRC、长度上限、行过滤及交错校验，使用 Node 24 原生解压逐行检查。
   const info = fs.readFileSync(process.argv[2] + "/packages/core/src/utils/image-info.ts", "utf8");
   const block = info.match(
@@ -19,6 +33,21 @@ module.exports = (b) => {
   if (!block) throw Error("无法定位 PNG 检查");
   hook(b, /core\/src\/utils\/image-info\.ts$/, [
     [
+      "export function probeRasterImage(data: Uint8Array)",
+      'import { SMALL_IMAGE_PIXELS } from "toolbox-limits"; export function probeRasterImage(data: Uint8Array, deferLarge = false)',
+    ],
+    [
+      "return readPngInfo(data, true) ?? readJpegInfo(data, true);",
+      `const info = deferLarge && probeRasterImageDimensions(data);
+       const mode = info && info.width * info.height > SMALL_IMAGE_PIXELS ? 'structure' : true;
+       return readPngInfo(data, mode) ?? readJpegInfo(data, mode);`,
+    ],
+    // structure 仍校验 JPEG 表、扫描段与结束标记，以及 PNG 全部块的 CRC 和顺序。
+    ["validateImageData: boolean", "validateImageData: boolean | 'structure'"],
+    ["decodePixels: boolean", "decodePixels: boolean | 'structure'"],
+    ["(!validateImageData ||", "(validateImageData !== true ||"],
+    ["(!decodePixels || canDecodeJpeg", "(decodePixels !== true || canDecodeJpeg"],
+    [
       block[0],
       'const raw = require("node:zlib").inflateSync(compressed,{maxOutputLength:expectedLength}); if(raw.length!==expectedLength)return false; for(const pass of passes) for(let row=0;row<pass.rows;row++){ if(raw[outputOffset]>4)return false; outputOffset+=pass.rowBytes+1; } return outputOffset===expectedLength;',
     ],
@@ -26,6 +55,9 @@ module.exports = (b) => {
   // 仅独立图、尺寸原样、无旋转/裁切/补边时沿用源 PNG。
   const needle = "const compositeInputs: Array<{ input: Uint8Array; left: number; top: number }> = [];";
   hook(b, /functions\/src\/atlas\/packing\.ts$/, [
+    // Unity 的独立图集内容是 PNG，资源表与落盘名必须使用同一扩展名，保留已有 .png.meta。
+    ["if (isImageResource(resource) && !options.extractAlpha) {",
+      "if (options.projectType !== ProjectType.Unity && isImageResource(resource) && !options.extractAlpha) {"],
     ["import { ProjectType,", 'import {copyOriginalPng} from "toolbox-png"; import { ProjectType,'],
     [
       needle,

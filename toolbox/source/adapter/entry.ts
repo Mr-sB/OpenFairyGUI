@@ -22,7 +22,7 @@ async function load(project: string, indexOnly = false) {
   return { base: path.dirname(fairy), root, packages: root.listPackages() };
 }
 function configureProgram(program: Command) {
-  program.version("0.14.0-fw.4").description("OpenFGUI 资源发布与 Lua 回调");
+  program.version("0.14.0-fw.5").description("OpenFGUI 资源发布与 Lua 回调");
   registerPublishCommand(program);
   registerInspectCommand(program);
   program
